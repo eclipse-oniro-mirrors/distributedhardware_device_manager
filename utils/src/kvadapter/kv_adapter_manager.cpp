@@ -12,12 +12,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 #include "kv_adapter_manager.h"
 
 #include <mutex>
 #include <unistd.h>
 
 #include "datetime_ex.h"
+#include "dm_library_manager.h"
 #include "string_ex.h"
 
 #include "dm_anonymous.h"
@@ -30,10 +32,16 @@ namespace {
 constexpr const char* DM_KV_STORE_PREFIX = "DM2_";
 constexpr const char* DM_KV_STORE_FREEZE_PREFIX = "anti_ddos_local_";
 constexpr const char* DB_KEY_DELIMITER = "###";
-constexpr int64_t DM_KV_STORE_REFRESH_TIME = 24 * 60 * 60; // one day
-constexpr int64_t MAX_SUPPORTED_EXIST_TIME = 3 * 24 * 60 * 60; // 3days
+constexpr int64_t DM_KV_STORE_REFRESH_TIME = 24 * 60 * 60;
+constexpr int64_t MAX_SUPPORTED_EXIST_TIME = 3 * 24 * 60 * 60;
 constexpr const char* DM_OSTYPE_PREFIX = "ostype";
 constexpr const char* DM_UDID_PREFIX = "udid";
+
+constexpr const char* KV_ADAPTER_LIB_NAME = "libdmdb_kvstore.z.so";
+constexpr const char* CREATE_KV_ADAPTER_FUNC = "CreateKVAdapter";
+constexpr const char* KV_ADAPTER_TIMER = "DMKVAdapterTimer";
+constexpr int32_t RELEASE_KV_ADAPTER_TIMESPAN = 60;
+constexpr const char* KV1_STORE_ID = "dm_kv_store";
 }
 
 DM_IMPLEMENT_SINGLE_INSTANCE(KVAdapterManager);
@@ -45,39 +53,116 @@ std::string ComposeOsTypePrefix()
     return dmKey;
 }
 
+KVAdapterManager::KVAdapterPtr KVAdapterManager::GetKvAdapter()
+{
+    std::lock_guard<ffrt::mutex> lock(kvAdapterMtx_);
+    if (kvAdapter_ != nullptr) {
+        KVAdapterConfig kv1Config;
+        kv1Config.storeId = KV1_STORE_ID;
+        if (kvAdapter_->Init(kv1Config) != DM_OK) {
+            LOGE("re-init kv adapter failed");
+            kvAdapter_->UnInit();
+            delete kvAdapter_;
+            kvAdapter_ = nullptr;
+            return KVAdapterPtr(nullptr, KVAdapterDeleter(*this));
+        }
+        refCount_++;
+        if (libTimer_ != nullptr) {
+            libTimer_->DeleteTimer(KV_ADAPTER_TIMER);
+        }
+        return KVAdapterPtr(kvAdapter_, KVAdapterDeleter(*this));
+    }
+    auto& libManager = GetLibraryManager();
+    auto createKVAdapterObj = libManager.GetFunction<IKVAdapter*(*)()>(KV_ADAPTER_LIB_NAME,
+        CREATE_KV_ADAPTER_FUNC);
+    if (createKVAdapterObj == nullptr) {
+        LOGE("load kv adapter so failed");
+        libManager.Release(KV_ADAPTER_LIB_NAME);
+        return KVAdapterPtr(nullptr, KVAdapterDeleter(*this));
+    }
+    kvAdapter_ = createKVAdapterObj();
+    if (kvAdapter_ == nullptr) {
+        LOGE("get kv adapter ptr failed");
+        libManager.Release(KV_ADAPTER_LIB_NAME);
+        return KVAdapterPtr(nullptr, KVAdapterDeleter(*this));
+    }
+    KVAdapterConfig kv1Config;
+    kv1Config.storeId = KV1_STORE_ID;
+    if (kvAdapter_->Init(kv1Config) != DM_OK) {
+        LOGE("kv adapter init failed");
+        kvAdapter_->UnInit();
+        delete kvAdapter_;
+        kvAdapter_ = nullptr;
+        return KVAdapterPtr(nullptr, KVAdapterDeleter(*this));
+    }
+    refCount_++;
+    if (libTimer_ != nullptr) {
+        libTimer_->DeleteTimer(KV_ADAPTER_TIMER);
+    }
+    GetLibraryManager().CancelLibTimer(KV_ADAPTER_LIB_NAME);
+    LOGI("kv adapter loaded, refCount: %{public}d", refCount_.load());
+    return KVAdapterPtr(kvAdapter_, KVAdapterDeleter(*this));
+}
+
+void KVAdapterManager::CloseKvStore()
+{
+    std::lock_guard<ffrt::mutex> lock(kvAdapterMtx_);
+    if (kvAdapter_ != nullptr && refCount_.load() == 0) {
+        kvAdapter_->UnInit();
+        LOGI("kv adapter store closed");
+    }
+}
+
+void KVAdapterManager::AfterUseKvAdapter()
+{
+    if (refCount_.fetch_sub(1, std::memory_order_acq_rel) != 1) {
+        LOGI("kv adapter refCount: %{public}d", refCount_.load());
+        return;
+    }
+    if (libTimer_ == nullptr) {
+        return;
+    }
+    libTimer_->DeleteTimer(KV_ADAPTER_TIMER);
+    libTimer_->StartTimer(KV_ADAPTER_TIMER, RELEASE_KV_ADAPTER_TIMESPAN,
+        [this](std::string timerName) {
+            (void)timerName;
+            LOGI("Close kv store");
+            CloseKvStore();
+        });
+    LOGI("kv adapter refCount: %{public}d", refCount_.load());
+}
+
 DM_EXPORT int32_t KVAdapterManager::Init()
 {
-    LOGI("Kv-Adapter manager");
+    LOGI("Init Kv-Adapter manager");
     {
         std::lock_guard<ffrt::mutex> lock(idCacheMapMtx_);
         idCacheMap_.clear();
     }
-    int32_t ret = DM_OK;
-    {
-        std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-        if (kvAdapter_ == nullptr) {
-            kvAdapter_ = std::make_shared<KVAdapter>();
-            ret = kvAdapter_->Init();
-        }
-    }
-    return ret;
+    libTimer_ = std::make_unique<DmTimer>();
+    return DM_OK;
 }
 
 DM_EXPORT void KVAdapterManager::UnInit()
 {
     LOGI("Uninit Kv-Adapter manager");
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_VOID(kvAdapter_);
-    kvAdapter_->UnInit();
-    kvAdapter_ = nullptr;
+    std::lock_guard<ffrt::mutex> lock(kvAdapterMtx_);
+    if (libTimer_ != nullptr) {
+        libTimer_->DeleteTimer(KV_ADAPTER_TIMER);
+    }
+    if (kvAdapter_ != nullptr) {
+        kvAdapter_->UnInit();
+        delete kvAdapter_;
+        kvAdapter_ = nullptr;
+    }
+    refCount_ = 0;
 }
 
 DM_EXPORT void KVAdapterManager::ReInit()
 {
-    LOGI("Re init kv adapter manager");
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_VOID(kvAdapter_);
-    kvAdapter_->ReInit();
+    LOGI("Re init kv adapter");
+    std::lock_guard<ffrt::mutex> lock(idCacheMapMtx_);
+    idCacheMap_.clear();
 }
 
 int32_t KVAdapterManager::PutByAnoyDeviceId(const std::string &key, const DmKVValue &value)
@@ -97,17 +182,25 @@ int32_t KVAdapterManager::PutByAnoyDeviceId(const std::string &key, const DmKVVa
     }
     std::string valueStr = "";
     ConvertDmKVValueToJson(value, valueStr);
-    {
-        std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-        CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-        if (kvAdapter_->Put(dmKey, valueStr) != DM_OK) {
-            LOGE("Insert value to DB for dmKey failed");
-            return ERR_DM_FAILED;
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Put(dmKey, valueStr) != DM_OK) {
+        LOGE("Insert value to DB for dmKey failed");
+        {
+            std::lock_guard<ffrt::mutex> lock(idCacheMapMtx_);
+            idCacheMap_.erase(dmKey);
+            idCacheMap_.erase(prefixKey);
         }
-        if (kvAdapter_->Put(prefixKey, valueStr) != DM_OK) {
-            LOGE("Insert value to DB for prefixKey failed");
-            return ERR_DM_FAILED;
+        return ERR_DM_FAILED;
+    }
+    if (kvAdapterPtr->Put(prefixKey, valueStr) != DM_OK) {
+        LOGE("Insert value to DB for prefixKey failed");
+        {
+            std::lock_guard<ffrt::mutex> lock(idCacheMapMtx_);
+            idCacheMap_.erase(dmKey);
+            idCacheMap_.erase(prefixKey);
         }
+        return ERR_DM_FAILED;
     }
     return DM_OK;
 }
@@ -124,14 +217,11 @@ DM_EXPORT int32_t KVAdapterManager::Get(const std::string &key, DmKVValue &value
         }
     }
     std::string valueStr;
-    {
-        std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-        CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-
-        if (kvAdapter_->Get(dmKey, valueStr) != DM_OK) {
-            LOGE("kv value failed, dmKey: %{public}s", GetAnonyString(dmKey).c_str());
-            return ERR_DM_FAILED;
-        }
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Get(dmKey, valueStr) != DM_OK) {
+        LOGE("kv value failed, dmKey: %{public}s", GetAnonyString(dmKey).c_str());
+        return ERR_DM_FAILED;
     }
     ConvertJsonToDmKVValue(valueStr, value);
     {
@@ -175,9 +265,9 @@ DM_EXPORT int32_t KVAdapterManager::AppUninstall(const std::string &appId)
             }
         }
     }
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->DeleteByAppId(appId, DM_KV_STORE_PREFIX) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->DeleteByAppId(appId, DM_KV_STORE_PREFIX) != DM_OK) {
         LOGE("DeleteByAppId failed");
         return ERR_DM_FAILED;
     }
@@ -187,9 +277,9 @@ DM_EXPORT int32_t KVAdapterManager::AppUninstall(const std::string &appId)
 DM_EXPORT int32_t KVAdapterManager::GetFreezeData(const std::string &key, std::string &value)
 {
     std::string dmKey = DM_KV_STORE_FREEZE_PREFIX + key;
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Get(dmKey, value) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Get(dmKey, value) != DM_OK) {
         LOGE("Get freeze data failed, dmKey: %{public}s", GetAnonyString(dmKey).c_str());
         return ERR_DM_FAILED;
     }
@@ -199,9 +289,9 @@ DM_EXPORT int32_t KVAdapterManager::GetFreezeData(const std::string &key, std::s
 DM_EXPORT int32_t KVAdapterManager::PutFreezeData(const std::string &key, std::string &value)
 {
     std::string dmKey = DM_KV_STORE_FREEZE_PREFIX + key;
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Put(dmKey, value) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Put(dmKey, value) != DM_OK) {
         LOGE("Insert freeze data failed, k:%{public}s, v:%{public}s", dmKey.c_str(), value.c_str());
         return ERR_DM_FAILED;
     }
@@ -212,9 +302,9 @@ DM_EXPORT int32_t KVAdapterManager::PutFreezeData(const std::string &key, std::s
 DM_EXPORT int32_t KVAdapterManager::DeleteFreezeData(const std::string &key)
 {
     std::string dmKey = DM_KV_STORE_FREEZE_PREFIX + key;
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Delete(dmKey) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Delete(dmKey) != DM_OK) {
         LOGE("delete freeze data failed, dmKey: %{public}s", GetAnonyString(dmKey).c_str());
         return ERR_DM_FAILED;
     }
@@ -224,9 +314,9 @@ DM_EXPORT int32_t KVAdapterManager::DeleteFreezeData(const std::string &key)
 DM_EXPORT int32_t KVAdapterManager::GetAllOstypeData(std::vector<std::string> &values)
 {
     std::string dmKey = ComposeOsTypePrefix();
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->GetAllOstypeData(dmKey, values) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->GetAllOstypeData(dmKey, values) != DM_OK) {
         LOGE("Get all data failed, dmKey: %{public}s", GetAnonyString(dmKey).c_str());
         return ERR_DM_FAILED;
     }
@@ -237,9 +327,9 @@ DM_EXPORT int32_t KVAdapterManager::PutOstypeData(const std::string &key, const 
 {
     LOGI("key %{public}s, value %{public}s.", GetAnonyString(key).c_str(), value.c_str());
     std::string dmKey = ComposeOsTypePrefix() + key;
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Put(dmKey, value) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Put(dmKey, value) != DM_OK) {
         LOGE("Insert data failed, k:%{public}s, v:%{public}s", GetAnonyString(dmKey).c_str(), value.c_str());
         return ERR_DM_FAILED;
     }
@@ -250,9 +340,9 @@ DM_EXPORT int32_t KVAdapterManager::DeleteOstypeData(const std::string &key)
 {
     LOGI("key %{public}s.", GetAnonyString(key).c_str());
     std::string dmKey = ComposeOsTypePrefix() + key;
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Delete(dmKey) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Delete(dmKey) != DM_OK) {
         LOGE("delete data failed, dmKey: %{public}s", GetAnonyString(dmKey).c_str());
         return ERR_DM_FAILED;
     }
@@ -262,9 +352,9 @@ DM_EXPORT int32_t KVAdapterManager::DeleteOstypeData(const std::string &key)
 DM_EXPORT int32_t KVAdapterManager::GetLocalUserIdData(const std::string &key, std::string &value)
 {
     LOGI("key %{public}s.", GetAnonyString(key).c_str());
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Get(key, value) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Get(key, value) != DM_OK) {
         LOGE("Get data failed, key: %{public}s", GetAnonyString(key).c_str());
         return ERR_DM_FAILED;
     }
@@ -274,9 +364,9 @@ DM_EXPORT int32_t KVAdapterManager::GetLocalUserIdData(const std::string &key, s
 DM_EXPORT int32_t KVAdapterManager::PutLocalUserIdData(const std::string &key, const std::string &value)
 {
     LOGI("key %{public}s, value %{public}s.", GetAnonyString(key).c_str(), value.c_str());
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Put(key, value) != DM_OK) {
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
+    if (kvAdapterPtr->Put(key, value) != DM_OK) {
         LOGE("Put data failed, key:%{public}s, value:%{public}s", GetAnonyString(key).c_str(), value.c_str());
         return ERR_DM_FAILED;
     }
@@ -285,15 +375,16 @@ DM_EXPORT int32_t KVAdapterManager::PutLocalUserIdData(const std::string &key, c
 
 DM_EXPORT int32_t KVAdapterManager::GetOsTypeCount(int32_t &count)
 {
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
+    auto kvAdapterPtr = GetKvAdapter();
+    CHECK_NULL_RETURN(kvAdapterPtr, ERR_DM_POINT_NULL);
     std::string osTypePrefix = ComposeOsTypePrefix();
-    if (kvAdapter_->GetOstypeCountByPrefix(osTypePrefix, count) != DM_OK) {
+    if (kvAdapterPtr->GetOstypeCountByPrefix(osTypePrefix, count) != DM_OK) {
         LOGE("GetOstypeCountByPrefix failed, osTypePrefix:%{public}s.", osTypePrefix.c_str());
         return ERR_DM_FAILED;
     }
     LOGI("count %{public}d.", count);
     return DM_OK;
 }
+
 } // namespace DistributedHardware
 } // namespace OHOS

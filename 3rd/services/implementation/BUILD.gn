@@ -58,6 +58,8 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
         "${utils_3rd_path}/include/ipc",
         "${utils_3rd_path}/include/kvadapter",
         "${json_path}/include",
+      "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore/include",
+      "${utils_path}/include/kvadapter",
     ]
 
     sources = [
@@ -83,7 +85,6 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
         "src/authpincode/dm_auth_pincode_state_3rd.cpp",
         "src/authpincode/dm_auth_pincode_state_machine_3rd.cpp",
         "src/commonbase/dm_auth_manager_base_3rd.cpp",
-        "${utils_3rd_path}/src/kvadapter/kv_adapter_3rd.cpp",
         "${utils_3rd_path}/src/kvadapter/kv_adapter_manager_3rd.cpp",
         "src/cryptomgr/crypto_mgr_3rd.cpp",
         "src/dependency/hichain/hichain_auth_connector_3rd.cpp",
@@ -103,6 +104,7 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
     deps = [
         "${utils_3rd_path}:devicemanager3rdutils",
         "${json_path}:devicemanagerjson",
+      "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore:dmdb_kvstore",
     ]
 
     external_deps = [

@@ -124,5 +124,40 @@ void DMLibraryManager::Release(const std::string& libraryPath)
     }
     LOGI("the lib:%{public}s current ref: %{public}d", libraryPath.c_str(), currentRefs - 1);
 }
+
+void DMLibraryManager::ForceUnload(const std::string& libraryPath)
+{
+    auto libInfo = GetLibraryInfo(libraryPath);
+    if (libInfo == nullptr) {
+        return;
+    }
+
+    std::unique_lock<std::shared_mutex> lock(libInfo->mutex);
+    libInfo->refCount.store(0, std::memory_order_relaxed);
+    if (libInfo->handle != nullptr) {
+        LOGI("Force unload lib: %{public}s", libraryPath.c_str());
+        int32_t ret = dlclose(libInfo->handle);
+        if (ret != 0) {
+            LOGE("dlclose lib: %{public}s failed, ret: %{public}d, err: %{public}s",
+                libraryPath.c_str(), ret, dlerror());
+        }
+        libInfo->handle = nullptr;
+        libInfo->isLibTimerBegin = false;
+    }
+    libInfo->libTimer->DeleteTimer(libraryPath);
+}
+
+void DMLibraryManager::CancelLibTimer(const std::string& libraryPath)
+{
+    auto libInfo = GetLibraryInfo(libraryPath);
+    if (libInfo == nullptr) {
+        return;
+    }
+
+    std::unique_lock<std::shared_mutex> lock(libInfo->mutex);
+    libInfo->isLibTimerBegin = false;
+    libInfo->libTimer->DeleteTimer(libraryPath);
+    LOGI("Cancel lib timer: %{public}s", libraryPath.c_str());
+}
 } // namespace DistributedHardware
 } // namespace OHOS
