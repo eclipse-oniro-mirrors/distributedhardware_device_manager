@@ -4580,6 +4580,7 @@ config("device_manager_test_common_public_config") {
     "${utils_path}/include/appInfo/standard",
     "${utils_path}/include/kvadapter",
     "${utils_path}/include/librarymanager",
+    "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore/include",
     "${softbuscache_parh}/include",
   ]
 
