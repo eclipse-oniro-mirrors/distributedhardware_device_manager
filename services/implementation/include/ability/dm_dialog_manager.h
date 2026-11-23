@@ -13,83 +13,35 @@
  * limitations under the License.
  */
 
-#ifndef DM_DIALOG_MANAGER_H
-#define DM_DIALOG_MANAGER_H
-
 #ifndef OHOS_DM_DIALOG_MANAGER_H
 #define OHOS_DM_DIALOG_MANAGER_H
 
-#include <semaphore.h>
+#include <memory>
 #include <mutex>
+#include <string>
 
-#include "ability_connect_callback_interface.h"
-#include "ability_connect_callback_stub.h"
-#include "ffrt.h"
-#endif
+namespace OHOS::DistributedHardware {
+enum class DmDialogType { CONFIRM, SERVICE_CONFIRM, PIN, INPUT };
+struct DmUiBinding;
 
-#include "dm_single_instance.h"
-#include "dm_ui_api.h"
-#include "json_object.h"
-
-namespace OHOS {
-namespace DistributedHardware {
 class DmDialogManager {
-    DM_DECLARE_SINGLE_INSTANCE_BASE(DmDialogManager);
 public:
-    static DmDialogManager *CreateSession(const DmUiSessionHost &host, void *connection);
-    static void DestroySession(DmDialogManager *session);
-    void ConnectExtension();
+    DmDialogManager() = default;
+    ~DmDialogManager();
     void ShowConfirmDialog(const std::string &param);
     void ShowServiceBindConfirmDialog(const std::string &param);
     void ShowPinDialog(const std::string &param);
     void ShowInputDialog(const std::string &param);
-    void CloseDialog();
-    int32_t CloseSession();
-    void OnAbilityConnectDone(
-        const AppExecFwk::ElementName& element, const sptr<IRemoteObject>& remoteObject, int resultCode);
-    void OnAbilityDisconnectDone(const AppExecFwk::ElementName& element, int resultCode);
-private:
-    DmDialogManager();
-    ~DmDialogManager();
-    void SendMsgRequest(const sptr<IRemoteObject>& remoteObject);
-    void ConfigLocalInfo(JsonObject& jsonObject);
-    void ConnectSessionExtension();
-    int32_t DisconnectSession();
-    void RetireSession();
-    class DialogAbilityConnection : public OHOS::AAFwk::AbilityConnectionStub {
-    public:
-        void OnAbilityConnectDone(
-            const AppExecFwk::ElementName& element, const sptr<IRemoteObject>& remoteObject, int resultCode) override;
-        void OnAbilityDisconnectDone(const AppExecFwk::ElementName& element, int resultCode) override;
-    };
+    void CloseDialog(DmDialogType type);
+    void Finish();
 
-    std::string bundleName_;
-    std::string abilityName_;
-    std::string deviceName_;
-    std::string targetDeviceName_;
-    std::string appOperationStr_;
-    std::string customDescriptionStr_;
-    std::string pinCode_;
-    std::string serviceType_;
-    std::string hostPkgLabel_;
-    int32_t deviceType_ = -1;
-    bool isProxyBind_ = false;
-    bool isServiceBind_ = false;
-    std::string appUserData_;
-    std::string serviceUserData_;
-    std::string title_;
-    int32_t userId_ = -1;
-    ffrt::mutex mutex_;
-    sptr<OHOS::AAFwk::IAbilityConnection> dialogConnectionCallback_ = nullptr;
-    sptr<IRemoteObject> g_remoteObject = nullptr;
-    std::atomic<bool> isConnectSystemUI_{false};
-    std::atomic<bool> isCloseDialog_{false};
-    bool managedSession_ = false;
-    bool sessionClosing_ = false;
-    bool sessionRequested_ = false;
-    bool sessionDisconnecting_ = false;
-    DmUiSessionHost sessionHost_ {};
+private:
+    class DialogAbilityConnection;
+    friend class UiHost;
+
+    void Display(DmDialogType type, const std::string &param);
+    std::mutex mutex_;
+    std::shared_ptr<DmUiBinding> binding_;
 };
-} // namespace DistributedHardware
-} // namespace OHOS
-#endif // DM_DIALOG_MANAGER_H
+} // namespace OHOS::DistributedHardware
+#endif // OHOS_DM_DIALOG_MANAGER_H

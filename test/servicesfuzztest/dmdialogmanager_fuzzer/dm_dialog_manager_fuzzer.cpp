@@ -18,20 +18,31 @@
 #include <string>
 
 #include "dm_dialog_manager_fuzzer.h"
-#include "dm_dialog_manager.h"
+#include "dm_ui_api.h"
 
-namespace OHOS {
-namespace DistributedHardware {
+namespace OHOS::DistributedHardware {
 constexpr size_t MAX_STRING_LENGTH = 1024;
 
-void ShowServiceBindConfirmDialogFuzzTest(FuzzedDataProvider &fdp)
+void PrepareDialogFuzzTest(FuzzedDataProvider &fdp)
 {
     std::string param = fdp.ConsumeRandomLengthString(MAX_STRING_LENGTH);
-    DmDialogManager::GetInstance().ShowServiceBindConfirmDialog(param);
+    auto *api = DmGetUiApi();
+    if (api == nullptr || api->prepare == nullptr) {
+        return;
+    }
+    auto type = static_cast<DmDialogType>(fdp.ConsumeIntegralInRange(
+        static_cast<int>(DmDialogType::CONFIRM), static_cast<int>(DmDialogType::INPUT)));
+    int32_t userId = -1;
+    std::string output;
+    auto write = [](void *context, const char *data, size_t size) {
+        if (context != nullptr && data != nullptr) {
+            static_cast<std::string *>(context)->assign(data, size);
+        }
+    };
+    api->prepare(type, param.data(), param.size(), &userId, write, &output);
 }
 
-}
-}
+} // namespace OHOS::DistributedHardware
 
 /* Fuzzer entry point */
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
@@ -42,6 +53,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     }
     FuzzedDataProvider fdp(data, size);
     /* Run your code on data */
-    OHOS::DistributedHardware::ShowServiceBindConfirmDialogFuzzTest(fdp);
+    OHOS::DistributedHardware::PrepareDialogFuzzTest(fdp);
     return 0;
 }

@@ -32,7 +32,7 @@
 #include "dm_anonymous.h"
 #include "dm_constants.h"
 #include "dm_crypto.h"
-#include "dm_dialog_client.h"
+#include "dm_dialog_manager.h"
 #include "dm_language_manager.h"
 #include "dm_log.h"
 #include "dm_radar_helper.h"
@@ -1630,8 +1630,14 @@ void DmAuthManager::AuthenticateFinish()
     serviceInfoProfile_ = {};
     authType_ = AUTH_TYPE_UNKNOW;
     std::lock_guard<ffrt::mutex> autoLock(g_authFinishLock);
-    if (authResponseContext_ == nullptr || authUiStateMgr_ == nullptr) {
-        LOGE("failed to AuthenticateFinish because authResponseContext_ or authUiStateMgr is nullptr");
+    if (authUiStateMgr_ == nullptr) {
+        LOGE("authUiStateMgr is nullptr");
+        return;
+    }
+    auto &dialogs = authUiStateMgr_->GetDialogManager();
+    if (authResponseContext_ == nullptr || softbusConnector_ == nullptr) {
+        dialogs.Finish();
+        LOGE("AuthenticateFinish context or connector is nullptr");
         return;
     }
     LOGI("start");
@@ -1639,7 +1645,6 @@ void DmAuthManager::AuthenticateFinish()
     isAuthenticateDevice_ = false;
     isAuthDevice_ = false;
     isNeedJoinLnn_ = true;
-    CHECK_NULL_VOID(softbusConnector_);
     if (DeviceProfileConnector::GetInstance().GetTrustNumber(remoteDeviceId_) >= 1 &&
         CompareVersion(remoteVersion_, std::string(DM_VERSION_4_1_5_1)) &&
         softbusConnector_->CheckIsOnline(remoteDeviceId_) && authResponseContext_->isFinish) {
@@ -1655,6 +1660,7 @@ void DmAuthManager::AuthenticateFinish()
     } else if (authRequestState_ != nullptr) {
         SrcAuthenticateFinish();
     }
+    dialogs.Finish();
     ResetParams();
     LOGI("complete");
 }
@@ -1908,7 +1914,8 @@ void DmAuthManager::ShowConfigDialog()
     std::string localUdid = static_cast<std::string>(localDeviceId);
     DeviceProfileConnector::GetInstance().SyncAclByBindType(authResponseContext_->peerBundleName,
         authResponseContext_->bindType, localUdid, remoteDeviceId_);
-    DmDialogClient::GetInstance().ShowConfirmDialog(params);
+    CHECK_NULL_VOID(authUiStateMgr_);
+    authUiStateMgr_->GetDialogManager().ShowConfirmDialog(params);
     struct RadarInfo info = {
         .funcName = "ShowConfigDialog",
         .stageRes = static_cast<int32_t>(StageRes::STAGE_IDLE),
@@ -1946,7 +1953,8 @@ void DmAuthManager::ShowAuthInfoDialog(bool authDeviceError)
         LOGE("ReportAuthPullPinBox failed");
     }
     pincodeDialogEverShown_ = true;
-    DmDialogClient::GetInstance().ShowPinDialog(authResponseContext_->code);
+    CHECK_NULL_VOID(authUiStateMgr_);
+    authUiStateMgr_->GetDialogManager().ShowPinDialog(authResponseContext_->code);
 }
 
 //LCOV_EXCL_START
@@ -1990,7 +1998,8 @@ void DmAuthManager::ShowStartAuthDialog()
     }
 
     pincodeDialogEverShown_ = true;
-    DmDialogClient::GetInstance().ShowInputDialog(authResponseContext_->targetDeviceName);
+    CHECK_NULL_VOID(authUiStateMgr_);
+    authUiStateMgr_->GetDialogManager().ShowInputDialog(authResponseContext_->targetDeviceName);
 }
 //LCOV_EXCL_STOP
 

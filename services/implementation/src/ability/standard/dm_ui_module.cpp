@@ -15,115 +15,155 @@
 
 #include "dm_ui_api.h"
 
-#include "dm_dialog_manager.h"
+#include <type_traits>
 
-namespace OHOS {
-namespace DistributedHardware {
+#include "ability_manager_client.h"
+#include "dm_anonymous.h"
+#include "dm_constants.h"
+#include "dm_ui_constants.h"
+#include "iservice_registry.h"
+#include "json_object.h"
+#include "system_ability_definition.h"
+
+namespace OHOS::DistributedHardware {
 namespace {
-int32_t Invoke(uint32_t operation, const char *data, size_t size)
+constexpr int32_t UI_FAILURE = -1;
+constexpr int32_t WINDOW_LEVEL_UPPER = 2;
+constexpr int32_t WINDOW_LEVEL_DEFAULT = 1;
+constexpr int32_t PROXY_DEFAULT = 11;
+constexpr char USER_ID[] = "userId";
+
+sptr<AAFwk::IAbilityManager> GetAbilityManager()
 {
-    if (operation > DM_UI_CLOSE || (data == nullptr && size != 0)) {
-        return -1;
+    // Resolve the official proxy factory without caching the proxy or registering a death recipient.
+    if (AAFwk::AbilityManagerClient::GetInstance() == nullptr) {
+        return nullptr;
     }
-    // Copy the borrowed bytes before the backend stores state or queues async work.
-    const std::string params(data == nullptr ? "" : data, size);
-    switch (operation) {
-        case DM_UI_CONFIRM:
-            DmDialogManager::GetInstance().ShowConfirmDialog(params);
+    auto samgr = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
+    if (samgr == nullptr) {
+        return nullptr;
+    }
+    auto remote = samgr->GetSystemAbility(ABILITY_MGR_SERVICE_ID);
+    return remote == nullptr ? nullptr : iface_cast<AAFwk::IAbilityManager>(remote);
+}
+
+template <typename T> T Read(const JsonObject &params, const char *key, T defaultValue)
+{
+    if constexpr (std::is_same_v<T, int32_t>) {
+        return IsInt32(params, key) ? params[key].Get<int32_t>() : defaultValue;
+    } else if constexpr (std::is_same_v<T, bool>) {
+        return IsBool(params, key) ? params[key].Get<bool>() : defaultValue;
+    } else {
+        return IsString(params, key) ? params[key].Get<std::string>() : defaultValue;
+    }
+}
+
+void SetConfirmParams(JsonObject &payload, const JsonObject &params, DmDialogType type, int32_t &userId)
+{
+    if (params.IsDiscarded()) {
+        return;
+    }
+    payload["deviceName"] = Read(params, DmUiConstants::TAG_REQUESTER, std::string{});
+    payload["appOperationStr"] = Read(params, DmUiConstants::TAG_APP_OPERATION, std::string{});
+    payload["customDescriptionStr"] = Read(params, DmUiConstants::TAG_CUSTOM_DESCRIPTION, std::string{});
+    payload["deviceType"] = Read(params, DmUiConstants::TAG_LOCAL_DEVICE_TYPE, -1);
+    payload[DmUiConstants::TAG_HOST_PKGLABEL] = Read(params, DmUiConstants::TAG_HOST_PKGLABEL, std::string{});
+    payload["isProxyBind"] = Read(params, PARAM_KEY_IS_PROXY_BIND, false);
+    payload["title"] = Read(params, TITLE, std::string{});
+    if (type == DmDialogType::SERVICE_CONFIRM) {
+        payload["isServiceBind"] = Read(params, PARAM_KEY_IS_SERVICE_BIND, false);
+        payload["serviceUserData"] = Read(params, SERVICE_USER_DATA, std::string{});
+        userId = Read(params, USER_ID, userId);
+        return;
+    }
+    payload["appUserData"] = Read(params, APP_USER_DATA, std::string{});
+}
+
+int32_t Prepare(DmDialogType type, const char *data, size_t size, int32_t *userId, WriteUiPayload write, void *output)
+{
+    if (data == nullptr || userId == nullptr || write == nullptr || output == nullptr) {
+        return UI_FAILURE;
+    }
+    JsonObject payload;
+    payload["ability.want.params.uiExtensionType"] = "sysDialog/common";
+    payload["sysDialogZOrder"] = type == DmDialogType::INPUT ? WINDOW_LEVEL_UPPER : WINDOW_LEVEL_DEFAULT;
+    payload["isProxyBind"] = false;
+    payload["isServiceBind"] = false;
+    payload["appUserData"] = "";
+    payload["serviceUserData"] = "";
+    payload["title"] = "";
+    payload["pinCode"] = "";
+    payload["deviceName"] = "";
+    payload["appOperationStr"] = "";
+    payload["customDescriptionStr"] = "";
+    payload["deviceType"] = -1;
+    payload["serviceType"] = "";
+    payload[TAG_TARGET_DEVICE_NAME] = "";
+    payload[DmUiConstants::TAG_HOST_PKGLABEL] = "";
+    payload["disableUpGesture"] = 1;
+    payload["metaType"] = PROXY_DEFAULT;
+    const std::string params(data, size);
+    switch (type) {
+        case DmDialogType::CONFIRM:
+        case DmDialogType::SERVICE_CONFIRM:
+            SetConfirmParams(payload, JsonObject(params), type, *userId);
             break;
-        case DM_UI_SERVICE_CONFIRM:
-            DmDialogManager::GetInstance().ShowServiceBindConfirmDialog(params);
+        case DmDialogType::PIN:
+            payload["pinCode"] = params;
             break;
-        case DM_UI_PIN:
-            DmDialogManager::GetInstance().ShowPinDialog(params);
-            break;
-        case DM_UI_INPUT:
-            DmDialogManager::GetInstance().ShowInputDialog(params);
-            break;
-        case DM_UI_CLOSE:
-            DmDialogManager::GetInstance().CloseDialog();
+        case DmDialogType::INPUT:
+            payload[TAG_TARGET_DEVICE_NAME] = params;
             break;
         default:
-            return -1;
+            return UI_FAILURE;
     }
-    return 0;
+    std::string serialized = payload.Dump();
+    write(output, serialized.data(), serialized.size());
+    return ERR_OK;
 }
 
-const DmUiApi API = { DM_UI_API_VERSION, sizeof(DmUiApi), Invoke };
-
-void *CreateSession(const DmUiSessionHost *host, void *connection)
+int32_t Connect(void *connection, int32_t userId)
 {
-    return host == nullptr ? nullptr : DmDialogManager::CreateSession(*host, connection);
+    if (connection == nullptr) {
+        return UI_FAILURE;
+    }
+    auto manager = GetAbilityManager();
+    if (manager == nullptr) {
+        return UI_FAILURE;
+    }
+    sptr<AAFwk::IAbilityConnection> callback(static_cast<AAFwk::IAbilityConnection *>(connection));
+    AAFwk::Want want;
+    want.SetElementName("com.ohos.sceneboard", "com.ohos.sceneboard.systemdialog");
+    auto connect = [&]() {
+        return manager->ConnectAbilityCommon(
+            want, callback, nullptr, AppExecFwk::ExtensionAbilityType::SERVICE, userId, false, 0, 0);
+    };
+    int32_t result = connect();
+    if (result != ERR_OK) {
+        want.SetElementName("com.ohos.systemui", "com.ohos.systemui.dialog");
+        result = connect();
+    }
+    return result;
 }
 
-int32_t InvokeSession(void *context, uint32_t operation, const char *data, size_t size)
+int32_t Disconnect(void *connection)
 {
-    if (context == nullptr || operation > DM_UI_CLOSE || (data == nullptr && size != 0)) {
-        return -1;
+    if (connection == nullptr) {
+        return UI_FAILURE;
     }
-    auto session = static_cast<DmDialogManager *>(context);
-    const std::string params(data == nullptr ? "" : data, size);
-    switch (operation) {
-        case DM_UI_CONFIRM:
-            session->ShowConfirmDialog(params);
-            break;
-        case DM_UI_SERVICE_CONFIRM:
-            session->ShowServiceBindConfirmDialog(params);
-            break;
-        case DM_UI_PIN:
-            session->ShowPinDialog(params);
-            break;
-        case DM_UI_INPUT:
-            session->ShowInputDialog(params);
-            break;
-        case DM_UI_CLOSE:
-            return session->CloseSession();
-        default:
-            return -1;
+    auto manager = GetAbilityManager();
+    if (manager == nullptr) {
+        return UI_FAILURE;
     }
-    // Dispatch accepted. Visibility and closure are asynchronous events.
-    return 0;
+    sptr<AAFwk::IAbilityConnection> callback(static_cast<AAFwk::IAbilityConnection *>(connection));
+    return manager->DisconnectAbility(callback);
 }
 
-void Connected(void *context, void *remote, int32_t result)
-{
-    if (context == nullptr) {
-        return;
-    }
-    // The host retains a strong reference throughout this synchronous callback.
-    sptr<IRemoteObject> object(static_cast<IRemoteObject *>(remote));
-    static_cast<DmDialogManager *>(context)->OnAbilityConnectDone(AppExecFwk::ElementName(), object, result);
-}
-
-void Disconnected(void *context, int32_t result)
-{
-    if (context == nullptr) {
-        return;
-    }
-    static_cast<DmDialogManager *>(context)->OnAbilityDisconnectDone(AppExecFwk::ElementName(), result);
-}
-
-void DestroySession(void *context)
-{
-    if (context == nullptr) {
-        return;
-    }
-    DmDialogManager::DestroySession(static_cast<DmDialogManager *>(context));
-}
-
-const DmUiSessionApi SESSION_API = { DM_UI_SESSION_API_VERSION, sizeof(DmUiSessionApi), DM_UI_CAN_UNLOAD_DIALOG,
-    CreateSession, InvokeSession, Connected, Disconnected, DestroySession };
-
+const DmUiApi API{DM_UI_API_VERSION, Prepare, Connect, Disconnect};
 } // namespace
-} // namespace DistributedHardware
-} // namespace OHOS
+} // namespace OHOS::DistributedHardware
 
-extern "C" const DmUiApi *DmGetUiApiV1()
+extern "C" __attribute__((visibility("default"))) const OHOS::DistributedHardware::DmUiApi *DmGetUiApi()
 {
     return &OHOS::DistributedHardware::API;
-}
-
-extern "C" const DmUiSessionApi *DmGetUiSessionApiV2()
-{
-    return &OHOS::DistributedHardware::SESSION_API;
 }
