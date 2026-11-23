@@ -45,6 +45,7 @@ group("unittest") {
     ":UTTest_device_manager_service_impl_3rd",
     ":UTTest_device_manager_notify",
     ":UTTest_device_manager_service",
+    ":UTTest_device_manager_service_emulator",
     ":UTTest_device_manager_service_impl",
     ":UTTest_device_manager_service_impl_first",
     ":UTTest_device_manager_service_listener",
@@ -861,6 +862,72 @@ ohos_unittest("UTTest_device_manager_service") {
 }
 
 ## UnitTest UTTest_device_manager_service }}}
+
+## UnitTest UTTest_device_manager_service_emulator {{{
+ohos_unittest("UTTest_device_manager_service_emulator") {
+  sanitize = {
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+    blocklist = "./cfi_blocklist.txt"
+  }
+
+  module_out_path = module_out_path
+
+  ldflags = [ "-Wl,--allow-multiple-definition" ]
+
+  sources = [
+    "UTTest_device_manager_service_emulator.cpp",
+    "mock/app_manager_mock.cpp",
+    "mock/device_manager_service_impl_mock.cpp",
+    "mock/device_name_manager_mock.cpp",
+    "mock/deviceprofile_connector_mock.cpp",
+    "mock/dm_comm_tool_mock.cpp",
+    "mock/dm_constraints_manager_mock.cpp",
+    "mock/dm_crypto_mock.cpp",
+    "mock/dm_softbus_cache_mock.cpp",
+    "mock/kv_adapter_manager_mock.cpp",
+    "mock/multiple_user_connector_mock.cpp",
+    "mock/permission_manager_mock.cpp",
+    "mock/softbus_listener_mock.cpp",
+  ]
+
+  deps = [
+    ":device_manager_test_common_mock",
+    "${devicemanager_path}/commondependency:devicemanagerdependencytest_mock",
+    "${devicemanager_path}/radar:devicemanagerradartest",
+    "${innerkits_path}/native_cpp:devicemanagersdk",
+    "${json_path}:devicemanagerjson",
+    "${services_path}:devicemanagerservicetest_mock_emulator",
+    "${softbuscache_parh}:dmdevicecache",
+    "${utils_path}:devicemanagerutilstest_mock",
+  ]
+
+  external_deps = [
+    "access_token:libaccesstoken_sdk",
+    "access_token:libnativetoken",
+    "access_token:libtoken_setproc",
+    "bundle_framework:appexecfwk_base",
+    "bundle_framework:appexecfwk_core",
+    "cJSON:cjson",
+    "data_share:datashare_consumer",
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "eventhandler:libeventhandler",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "googletest:gmock_main",
+    "hilog:libhilog",
+    "os_account:libaccountkits",
+    "os_account:os_account_innerkits",
+    "selinux_adapter:librestorecon",
+    "samgr:samgr_proxy",
+  ]
+}
+
+## UnitTest UTTest_device_manager_service_emulator }}}
 
 ## UnitTest UTTest_dm_softbus_cache {{{
 ohos_unittest("UTTest_dm_softbus_cache") {

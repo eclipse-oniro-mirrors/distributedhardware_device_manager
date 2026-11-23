@@ -55,6 +55,7 @@ enum DMBussinessErrorCode {
     DM_ERR_SCAS_CHECK_FAILED = 11600108,
     // Invalid network ID.
     DM_ERR_INVALID_NETWORK_ID = 11600110,
+    DM_ERR_EMULATOR_MODE_NOT_SUPPORT = 804,
 };
 
 struct FieldMapping {

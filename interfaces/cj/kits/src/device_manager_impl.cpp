@@ -74,6 +74,8 @@ enum ErrorCode {
     DM_ERR_DISCOVERY_INVALID = 11600104,
     // Publish invalid.
     DM_ERR_PUBLISH_INVALID = 11600105,
+    // Not supported in emulator-form builds.
+    DM_ERR_EMULATOR_MODE_NOT_SUPPORT = 804,
 };
 
 inline int32_t StringCheck(const std::string &str)
@@ -102,6 +104,8 @@ int32_t TransformErrCode(const int32_t errCode)
             return DM_ERR_OBTAIN_SERVICE;
         case ERR_NOT_SYSTEM_APP:
             return ERR_NOT_SYSTEM_APP;
+        case ERR_DM_EMULATOR_MODE_NOT_SUPPORT:
+            return DM_ERR_EMULATOR_MODE_NOT_SUPPORT;
         default:
             return DM_ERR_FAILED;
     }

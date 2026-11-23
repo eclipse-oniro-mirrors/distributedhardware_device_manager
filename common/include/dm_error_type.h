@@ -26,6 +26,8 @@ enum {
     DM_BIND_TRUST_TARGET = 969298343,
     /* Transfer to the other end device, not define specification error code */
     ERR_DM_NOT_SYSTEM_APP = 202,
+    /* Emulator form interception, outward business error code is the same value 804 */
+    ERR_DM_EMULATOR_MODE_NOT_SUPPORT = 804,
     ERR_DM_TIME_OUT = -20001,
     ERR_DM_PEER_CONFIRM_TIME_OUT = -20002,
     ERR_DM_UNSUPPORTED_AUTH_TYPE = -20018,
