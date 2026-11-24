@@ -383,7 +383,7 @@ HWTEST_F(DmUiLifecycle, FinishWaitsForDisconnectBeforeUnloading001, TestSize.Lev
     ExpectDisplay(1, "ConfirmUIExtAbility");
 
     g_holdDisconnect = true;
-    std::thread finish([&] { dialogs_.Finish(); });
+    std::thread finish([this] { dialogs_.Finish(); });
     EXPECT_TRUE(WaitUntil([] { return g_disconnectCalls == 1; }));
     EXPECT_EQ(g_closes, 0);
     g_holdDisconnect = false;

@@ -138,7 +138,7 @@ int32_t Connect(const void *connection, int32_t userId)
     }
     AAFwk::Want want;
     want.SetElementName("com.ohos.sceneboard", "com.ohos.sceneboard.systemdialog");
-    auto connect = [&]() {
+    auto connect = [&manager, &want, &callback, userId]() {
         return manager->ConnectAbilityCommon(
             want, callback, nullptr, AppExecFwk::ExtensionAbilityType::SERVICE, userId, false, 0, 0);
     };
