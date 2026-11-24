@@ -18,12 +18,26 @@
 #include "common_event_support.h"
 #include "deviceprofile_connector.h"
 #include "distributed_device_profile_client.h"
+#include "dm_dialog_manager.h"
+
+#include <functional>
 
 using namespace testing;
 using namespace testing::ext;
 using namespace OHOS::DistributedDeviceProfile;
 namespace OHOS {
 namespace DistributedHardware {
+namespace {
+thread_local std::function<void()> onDialogFinish;
+}
+
+void DmDialogManager::Finish()
+{
+    if (onDialogFinish) {
+        onDialogFinish();
+    }
+}
+
 void DeviceManagerServiceImplTest::SetUp()
 {
     if (deviceManagerServiceImpl_ == nullptr) {
@@ -2065,6 +2079,38 @@ HWTEST_F(DeviceManagerServiceImplTest, EraseAuthMgr_001, testing::ext::TestSize.
     deviceManagerServiceImpl_->authMgrMap_[tokenId] = authMgr;
     deviceManagerServiceImpl_->EraseAuthMgr(tokenId);
     EXPECT_TRUE(deviceManagerServiceImpl_->authMgrMap_.find(tokenId) == deviceManagerServiceImpl_->authMgrMap_.end());
+}
+HWTEST_F(DeviceManagerServiceImplTest, EraseAuthMgrReleasesMapLockDuringUiFinish001, testing::ext::TestSize.Level1)
+{
+    constexpr uint64_t TOKEN_ID = 100;
+    constexpr uint64_t NEXT_TOKEN_ID = 101;
+    constexpr int32_t SESSION_ID = 1;
+    auto &service = *deviceManagerServiceImpl_;
+    auto authMgr = std::make_shared<AuthSrcManager>(service.softbusConnector_, service.hiChainConnector_,
+        service.listener_, service.hiChainAuthConnector_);
+    service.authMgrMap_.clear();
+    service.tokenIdSessionIdMap_.clear();
+    ASSERT_EQ(service.AddAuthMgr(TOKEN_ID, SESSION_ID, authMgr, 0), DM_OK);
+
+    int finishCalls = 0;
+    onDialogFinish = [&] {
+        ASSERT_EQ(++finishCalls, 1);
+        std::unique_lock lock(service.authMgrMapMtx_, std::try_to_lock);
+        ASSERT_TRUE(lock.owns_lock());
+        ASSERT_EQ(service.authMgrMap_.count(TOKEN_ID), 1u);
+        EXPECT_EQ(service.authMgrMap_.at(TOKEN_ID), nullptr);
+        lock.unlock();
+        EXPECT_EQ(service.AddAuthMgr(NEXT_TOKEN_ID, SESSION_ID, authMgr, 0), ERR_DM_AUTH_BUSINESS_BUSY);
+        service.EraseAuthMgr(TOKEN_ID);
+        EXPECT_EQ(service.tokenIdSessionIdMap_.count(TOKEN_ID), 1u);
+    };
+    service.EraseAuthMgr(TOKEN_ID);
+    onDialogFinish = nullptr;
+
+    EXPECT_EQ(finishCalls, 1);
+    EXPECT_EQ(service.tokenIdSessionIdMap_.count(TOKEN_ID), 0u);
+    EXPECT_EQ(service.AddAuthMgr(NEXT_TOKEN_ID, SESSION_ID, authMgr, 0), DM_OK);
+    service.EraseAuthMgr(NEXT_TOKEN_ID);
 }
 } // namespace
 } // namespace DistributedHardware

@@ -15,6 +15,7 @@
 
 #include "dm_ui_api.h"
 
+#include <string>
 #include <type_traits>
 
 #include "ability_manager_client.h"
@@ -122,16 +123,19 @@ int32_t Prepare(DmDialogType type, const char *data, size_t size, int32_t *userI
     return ERR_OK;
 }
 
-int32_t Connect(void *connection, int32_t userId)
+int32_t Connect(const void *connection, int32_t userId)
 {
     if (connection == nullptr) {
+        return UI_FAILURE;
+    }
+    const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(connection);
+    if (callback == nullptr) {
         return UI_FAILURE;
     }
     auto manager = GetAbilityManager();
     if (manager == nullptr) {
         return UI_FAILURE;
     }
-    sptr<AAFwk::IAbilityConnection> callback(static_cast<AAFwk::IAbilityConnection *>(connection));
     AAFwk::Want want;
     want.SetElementName("com.ohos.sceneboard", "com.ohos.sceneboard.systemdialog");
     auto connect = [&]() {
@@ -146,20 +150,23 @@ int32_t Connect(void *connection, int32_t userId)
     return result;
 }
 
-int32_t Disconnect(void *connection)
+int32_t Disconnect(const void *connection)
 {
     if (connection == nullptr) {
+        return UI_FAILURE;
+    }
+    const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(connection);
+    if (callback == nullptr) {
         return UI_FAILURE;
     }
     auto manager = GetAbilityManager();
     if (manager == nullptr) {
         return UI_FAILURE;
     }
-    sptr<AAFwk::IAbilityConnection> callback(static_cast<AAFwk::IAbilityConnection *>(connection));
     return manager->DisconnectAbility(callback);
 }
 
-const DmUiApi API{DM_UI_API_VERSION, Prepare, Connect, Disconnect};
+const DmUiApi API{Prepare, Connect, Disconnect};
 } // namespace
 } // namespace OHOS::DistributedHardware
 

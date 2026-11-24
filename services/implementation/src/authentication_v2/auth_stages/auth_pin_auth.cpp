@@ -83,8 +83,7 @@ int32_t AuthSinkStatePinAuthComm::ShowAuthInfoDialog(std::shared_ptr<DmAuthConte
         return STOP_BIND;
     }
 
-    CHECK_NULL_RETURN(context->authUiStateMgr, ERR_DM_POINT_NULL);
-    context->authUiStateMgr->GetDialogManager().ShowPinDialog(context->pinCode);
+    DmDialogManager::GetInstance().ShowPinDialog(context->pinCode);
     std::string pinCodeHash = GetAnonyString(Crypto::Sha256(context->pinCode));
     LOGI("pinCodeHash: %{public}s", pinCodeHash.c_str());
     context->timer->StartTimer(std::string(SESSION_HEARTBEAT_TIMEOUT_TASK),
@@ -575,8 +574,7 @@ int32_t AuthSrcPinInputState::ShowStartAuthDialog(std::shared_ptr<DmAuthContext>
         static_cast<int32_t>(STATUS_DM_SHOW_PIN_INPUT_UI), DM_OK);
     context->listener->OnBindResult(context->processInfo, context->peerTargetId,
         DM_OK, static_cast<int32_t>(STATUS_DM_SHOW_PIN_INPUT_UI), "");
-    CHECK_NULL_RETURN(context->authUiStateMgr, ERR_DM_POINT_NULL);
-    context->authUiStateMgr->GetDialogManager().ShowInputDialog(context->accessee.deviceName);
+    DmDialogManager::GetInstance().ShowInputDialog(context->accessee.deviceName);
     LOGI("end.");
     return DM_OK;
 }

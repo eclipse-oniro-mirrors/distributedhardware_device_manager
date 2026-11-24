@@ -29,6 +29,7 @@
 #include "dm_anonymous.h"
 #include "dm_constants.h"
 #include "dm_crypto.h"
+#include "dm_dialog_manager.h"
 #include "dm_log.h"
 #include "dm_radar_helper.h"
 #include "dm_softbus_cache.h"
@@ -541,12 +542,24 @@ void DeviceManagerServiceImpl::NotifyRemoteFailed(int32_t sessionId, std::shared
 
 void DeviceManagerServiceImpl::EraseAuthMgr(uint64_t tokenId)
 {
+    std::shared_ptr<AuthManagerBase> authMgr;
     {
         std::lock_guard<ffrt::mutex> lock(authMgrMapMtx_);
-        if (authMgrMap_.find(tokenId) != authMgrMap_.end()) {
-            LOGI("authMgrMap_ erase token: %{public}" PRIu64 ".", tokenId);
-            authMgrMap_.erase(tokenId);
+        auto it = authMgrMap_.find(tokenId);
+        if (it != authMgrMap_.end()) {
+            if (it->second == nullptr) {
+                return;
+            }
+            // Keep the admission slot occupied while UI cleanup runs without the map lock.
+            authMgr = std::move(it->second);
         }
+    }
+    if (authMgr != nullptr) {
+        DmDialogManager::GetInstance().Finish();
+        authMgr.reset();
+        std::lock_guard<ffrt::mutex> lock(authMgrMapMtx_);
+        LOGI("authMgrMap_ erase token: %{public}" PRIu64 ".", tokenId);
+        authMgrMap_.erase(tokenId);
     }
     {
         std::lock_guard<ffrt::mutex> lock(tokenIdSessionIdMapMtx_);
@@ -700,6 +713,7 @@ void DeviceManagerServiceImpl::Release()
     }
     authMgr_ = nullptr;
     ReleaseMaps();
+    DmDialogManager::GetInstance().Finish();
     deviceStateMgr_ = nullptr;
     softbusConnector_ = nullptr;
     hiChainConnector_ = nullptr;

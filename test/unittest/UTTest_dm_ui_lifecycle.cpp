@@ -50,11 +50,13 @@ std::atomic<int> g_connectCalls{0};
 std::atomic<int> g_disconnectCalls{0};
 std::atomic<bool> g_failLoad{false};
 std::atomic<bool> g_missingSymbol{false};
-std::atomic<bool> g_badVersion{false};
+std::atomic<bool> g_missingDisconnect{false};
 std::atomic<bool> g_failConnect{false};
 std::atomic<bool> g_failDisconnect{false};
+std::atomic<bool> g_holdDisconnect{false};
 std::mutex g_connectionsMutex;
 std::vector<sptr<AAFwk::IAbilityConnection>> g_connections;
+std::thread::id g_connectThread;
 
 int32_t Prepare(DmDialogType, const char *data, size_t size, int32_t *, WriteUiPayload write, void *output)
 {
@@ -65,29 +67,40 @@ int32_t Prepare(DmDialogType, const char *data, size_t size, int32_t *, WriteUiP
     return ERR_OK;
 }
 
-int32_t Connect(void *value, int32_t)
+int32_t Connect(const void *value, int32_t)
 {
-    const bool fail = g_failConnect || value == nullptr;
     ++g_connectCalls;
-    if (fail) {
+    if (g_failConnect || value == nullptr) {
+        return UI_ERROR;
+    }
+    const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(value);
+    if (callback == nullptr) {
         return UI_ERROR;
     }
     std::lock_guard lock(g_connectionsMutex);
-    g_connections.emplace_back(static_cast<AAFwk::IAbilityConnection *>(value));
+    g_connections.push_back(callback);
+    g_connectThread = std::this_thread::get_id();
     return ERR_OK;
 }
 
-int32_t Disconnect(void *value)
+int32_t Disconnect(const void *value)
 {
     ++g_disconnectCalls;
-    return value != nullptr && !g_failDisconnect ? ERR_OK : UI_ERROR;
+    while (g_holdDisconnect) {
+        std::this_thread::sleep_for(1ms);
+    }
+    if (g_failDisconnect || value == nullptr) {
+        return UI_ERROR;
+    }
+    const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(value);
+    return callback != nullptr ? ERR_OK : UI_ERROR;
 }
 
 const DmUiApi *GetTestApi()
 {
-    static const DmUiApi api{DM_UI_API_VERSION, Prepare, Connect, Disconnect};
-    static const DmUiApi wrongVersion{DM_UI_API_VERSION + 1, Prepare, Connect, Disconnect};
-    return g_badVersion ? &wrongVersion : &api;
+    static const DmUiApi api{Prepare, Connect, Disconnect};
+    static const DmUiApi incompleteApi{Prepare, Connect, nullptr};
+    return g_missingDisconnect ? &incompleteApi : &api;
 }
 
 template <typename Condition> bool WaitUntil(Condition condition, std::chrono::milliseconds timeout = 2500ms)
@@ -105,6 +118,12 @@ size_t ConnectionCount()
     return g_connections.size();
 }
 
+std::thread::id GetConnectThread()
+{
+    std::lock_guard lock(g_connectionsMutex);
+    return g_connectThread;
+}
+
 sptr<AAFwk::IAbilityConnection> GetConnection(size_t index)
 {
     std::lock_guard lock(g_connectionsMutex);
@@ -116,6 +135,8 @@ public:
     int SendRequest(uint32_t code, MessageParcel &data, MessageParcel &, MessageOption &) override
     {
         if (code == CLOSE_DIALOG) {
+            std::lock_guard lock(mutex_);
+            closeThread_ = std::this_thread::get_id();
             ++closes;
             return ERR_OK;
         }
@@ -144,12 +165,19 @@ public:
         return ability_;
     }
 
+    std::thread::id CloseThread()
+    {
+        std::lock_guard lock(mutex_);
+        return closeThread_;
+    }
+
     std::atomic<int> shows{0};
     std::atomic<int> closes{0};
 
 private:
     std::mutex mutex_;
     std::string ability_;
+    std::thread::id closeThread_;
 };
 
 class DmUiLifecycle : public testing::Test {
@@ -163,15 +191,17 @@ public:
         g_disconnectCalls = 0;
         g_failLoad = false;
         g_missingSymbol = false;
-        g_badVersion = false;
+        g_missingDisconnect = false;
         g_failConnect = false;
         g_failDisconnect = false;
+        g_holdDisconnect = false;
         peer_ = new DialogRemote;
         ASSERT_NE(peer_, nullptr);
     }
 
     void TearDown() override
     {
+        dialogs_.Finish();
         EXPECT_TRUE(WaitUntil([] { return g_opens == g_closes; }));
         std::lock_guard lock(g_connectionsMutex);
         g_connections.clear();
@@ -191,6 +221,7 @@ protected:
         EXPECT_NE(peer_->AbilityName().find(suffix), std::string::npos);
     }
 
+    DmDialogManager &dialogs_ = DmDialogManager::GetInstance();
     sptr<DialogRemote> peer_;
 };
 } // namespace
@@ -231,139 +262,223 @@ extern "C" int WrapDlclose(void *handle)
 
 HWTEST_F(DmUiLifecycle, BindingWithoutDialogKeepsModuleUnloaded001, TestSize.Level1)
 {
-    DmDialogManager binding;
-    binding.CloseDialog(DmDialogType::CONFIRM);
-    binding.Finish();
+    dialogs_.CloseDialog();
+    dialogs_.Finish();
     EXPECT_EQ(g_attempts, 0);
 }
 
-HWTEST_F(DmUiLifecycle, FourDialogsShareOneConnectionAndModule001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, FourDialogsReuseConnectionAndModule001, TestSize.Level1)
 {
-    DmDialogManager binding;
-    binding.ShowConfirmDialog(EMPTY_PARAMS);
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
     EmitConnected(0);
     ExpectDisplay(1, "ConfirmUIExtAbility");
 
-    binding.CloseDialog(DmDialogType::CONFIRM);
+    dialogs_.CloseDialog();
     ASSERT_TRUE(WaitUntil([&] { return peer_->closes == 1; }));
     EXPECT_EQ(g_closes, 0);
-    binding.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
     ExpectDisplay(2, "PincodeUIExtAbility");
-    binding.CloseDialog(DmDialogType::CONFIRM);
-    binding.ShowPinDialog(PIN_PARAMS);
-    ExpectDisplay(3, "PincodeUIExtAbility");
     EXPECT_EQ(peer_->closes, 1);
 
-    binding.ShowInputDialog(INPUT_PARAMS);
-    ExpectDisplay(4, "InputUIExtAbility");
-    binding.ShowServiceBindConfirmDialog(EMPTY_PARAMS);
-    ExpectDisplay(5, "ConfirmUIExtAbility");
-    binding.Finish();
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ExpectDisplay(3, "InputUIExtAbility");
+    dialogs_.ShowServiceBindConfirmDialog(EMPTY_PARAMS);
+    ExpectDisplay(4, "ConfirmUIExtAbility");
+    dialogs_.Finish();
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
     EXPECT_EQ(g_opens, 1);
     EXPECT_EQ(g_disconnectCalls, 1);
     EXPECT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(peer_->closes, 2);
+}
+
+HWTEST_F(DmUiLifecycle, BaseThreadDispatchAndClose001, TestSize.Level1)
+{
+    const auto caller = std::this_thread::get_id();
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(GetConnectThread(), caller);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    dialogs_.CloseDialog();
+    EXPECT_EQ(peer_->closes, 1);
+    EXPECT_EQ(peer_->CloseThread(), caller);
+    EXPECT_EQ(g_closes, 0);
+
+    dialogs_.ShowServiceBindConfirmDialog(EMPTY_PARAMS);
+    ExpectDisplay(2, "ConfirmUIExtAbility");
+    dialogs_.CloseDialog();
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ExpectDisplay(3, "InputUIExtAbility");
+    dialogs_.CloseDialog();
+    EXPECT_EQ(peer_->closes, 3);
+    EXPECT_EQ(peer_->CloseThread(), caller);
+    dialogs_.Finish();
+
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 2; }));
+    EXPECT_NE(GetConnectThread(), caller);
+    EmitConnected(1);
+    ExpectDisplay(4, "PincodeUIExtAbility");
+    dialogs_.Finish();
+    EXPECT_EQ(g_opens, 2);
+    EXPECT_EQ(g_closes, 2);
 }
 
 HWTEST_F(DmUiLifecycle, CancelWhileConnectingSuppressesLateShow001, TestSize.Level1)
 {
-    DmDialogManager binding;
-    binding.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
-    binding.Finish();
+    dialogs_.Finish();
+    EXPECT_EQ(g_closes, 0);
+    EXPECT_EQ(g_disconnectCalls, 0);
+
+    g_failLoad = true;
     EmitConnected(0);
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
     EXPECT_EQ(peer_->shows, 0);
+    EXPECT_EQ(g_attempts, 1);
     EXPECT_EQ(g_disconnectCalls, 1);
+}
+
+HWTEST_F(DmUiLifecycle, CancelWhileConnectingReleasesModuleOnDisconnect001, TestSize.Level1)
+{
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    auto connection = GetConnection(0);
+    ASSERT_NE(connection, nullptr);
+    dialogs_.Finish();
+    EXPECT_EQ(g_closes, 0);
+    connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), TARGET_TERMINATED);
+    EXPECT_EQ(g_closes, 1);
+    EXPECT_EQ(g_attempts, 1);
+    EXPECT_EQ(g_disconnectCalls, 0);
 }
 
 HWTEST_F(DmUiLifecycle, StaleConnectionCannotReplaceNewBinding001, TestSize.Level1)
 {
-    DmDialogManager previous;
-    previous.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
-    DmDialogManager next;
-    next.ShowInputDialog(INPUT_PARAMS);
-    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 2; }));
-    previous.Finish();
+    dialogs_.Finish();
+    ASSERT_EQ(g_closes, 0);
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2u);
     EmitConnected(0);
     EmitConnected(1);
     ExpectDisplay(1, "InputUIExtAbility");
-    EXPECT_EQ(g_closes, 0);
-    next.Finish();
-    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
-    EXPECT_EQ(g_opens, 1);
+    ASSERT_TRUE(WaitUntil([] { return g_disconnectCalls == 1 && g_closes == 1; }));
+    dialogs_.Finish();
+    EXPECT_EQ(g_closes, 2);
+    EXPECT_EQ(g_opens, 2);
     EXPECT_EQ(g_disconnectCalls, 2);
+}
+
+HWTEST_F(DmUiLifecycle, FinishWaitsForDisconnectBeforeUnloading001, TestSize.Level1)
+{
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1u);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+
+    g_holdDisconnect = true;
+    std::thread finish([&] { dialogs_.Finish(); });
+    EXPECT_TRUE(WaitUntil([] { return g_disconnectCalls == 1; }));
+    EXPECT_EQ(g_closes, 0);
+    g_holdDisconnect = false;
+    finish.join();
+
+    EXPECT_EQ(g_closes, 1);
+}
+
+HWTEST_F(DmUiLifecycle, FinishClosesActiveDialogAndAllowsNextWindow001, TestSize.Level1)
+{
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "PincodeUIExtAbility");
+
+    dialogs_.Finish();
+    EXPECT_EQ(peer_->closes, 1);
+    EXPECT_EQ(g_disconnectCalls, 1);
+    EXPECT_EQ(g_opens, 1);
+    EXPECT_EQ(g_closes, 1);
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2u);
+    EmitConnected(1);
+    ExpectDisplay(2, "InputUIExtAbility");
+    dialogs_.Finish();
+    EXPECT_EQ(g_opens, 2);
+    EXPECT_EQ(g_closes, 2);
 }
 
 HWTEST_F(DmUiLifecycle, FailedFirstLoadCanRetry001, TestSize.Level1)
 {
-    DmDialogManager binding;
     g_failLoad = true;
-    binding.ShowConfirmDialog(EMPTY_PARAMS);
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return g_attempts == 1; }));
-    binding.Finish();
-    DmDialogManager retry;
+    dialogs_.Finish();
     g_failLoad = false;
-    retry.ShowInputDialog(INPUT_PARAMS);
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
-    retry.Finish();
     EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    dialogs_.Finish();
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
     EXPECT_EQ(g_opens, 1);
 }
 
-HWTEST_F(DmUiLifecycle, IncompatibleApiIsClosedAndCanRetry001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, IncompleteApiIsClosedAndCanRetry001, TestSize.Level1)
 {
-    DmDialogManager binding;
     g_missingSymbol = true;
-    binding.ShowConfirmDialog(EMPTY_PARAMS);
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
     g_missingSymbol = false;
-    g_badVersion = true;
-    binding.ShowConfirmDialog(EMPTY_PARAMS);
+    g_missingDisconnect = true;
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return g_closes == 2; }));
-    g_badVersion = false;
-    binding.ShowInputDialog(INPUT_PARAMS);
+    EXPECT_EQ(g_connectCalls, 0);
+    g_missingDisconnect = false;
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
-    binding.Finish();
     EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    dialogs_.Finish();
     ASSERT_TRUE(WaitUntil([] { return g_closes == 3; }));
 }
 
 HWTEST_F(DmUiLifecycle, TargetTerminationAllowsNextConnection001, TestSize.Level1)
 {
-    DmDialogManager binding;
-    binding.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
     EmitConnected(0);
     ExpectDisplay(1, "PincodeUIExtAbility");
     auto connection = GetConnection(0);
     ASSERT_NE(connection, nullptr);
     connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), TARGET_TERMINATED);
-    binding.ShowInputDialog(INPUT_PARAMS);
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 2; }));
     EmitConnected(1);
     ExpectDisplay(2, "InputUIExtAbility");
-    binding.Finish();
+    dialogs_.Finish();
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
     EXPECT_EQ(g_opens, 1);
 }
 
 HWTEST_F(DmUiLifecycle, FailedConnectAllowsRetryAndFailedDisconnectReleases001, TestSize.Level1)
 {
-    DmDialogManager binding;
     g_failConnect = true;
-    binding.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return g_connectCalls == 1; }));
     g_failConnect = false;
-    binding.ShowInputDialog(INPUT_PARAMS);
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
     EmitConnected(0);
     ExpectDisplay(1, "InputUIExtAbility");
     g_failDisconnect = true;
-    binding.Finish();
+    dialogs_.Finish();
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
     EXPECT_EQ(g_disconnectCalls, 1);
 }

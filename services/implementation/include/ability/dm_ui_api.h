@@ -19,19 +19,17 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "dm_dialog_manager.h"
-
 namespace OHOS::DistributedHardware {
+enum class DmDialogType : int32_t { CONFIRM, SERVICE_CONFIRM, PIN, INPUT };
 constexpr char DM_UI_API_SYMBOL[] = "DmGetUiApi";
-constexpr uint32_t DM_UI_API_VERSION = 1;
 
-// The host owns the connection and output data. Arguments are borrowed only during synchronous calls.
+// Arguments are borrowed only for the duration of each call.
 using WriteUiPayload = void (*)(void *, const char *, size_t);
 struct DmUiApi {
-    uint32_t version;
     int32_t (*prepare)(DmDialogType, const char *, size_t, int32_t *, WriteUiPayload, void *);
-    int32_t (*connect)(void *, int32_t);
-    int32_t (*disconnect)(void *);
+    // connection points to a host-owned sptr<AAFwk::IAbilityConnection>.
+    int32_t (*connect)(const void *connection, int32_t userId);
+    int32_t (*disconnect)(const void *connection);
 };
 using GetDmUiApi = const DmUiApi *(*)();
 } // namespace OHOS::DistributedHardware

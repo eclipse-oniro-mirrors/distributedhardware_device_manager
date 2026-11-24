@@ -21,7 +21,6 @@
 #include <string>
 
 #include "dm_ability_manager.h"
-#include "dm_dialog_manager.h"
 #include "ffrt.h"
 #include "idevice_manager_service_listener.h"
 
@@ -43,9 +42,7 @@ public:
     void RegisterUiStateCallback(const std::string pkgName);
     void UnRegisterUiStateCallback(const std::string pkgName);
     void UpdateUiState(const DmUiStateMsg msg);
-    DmDialogManager &GetDialogManager() { return dialogs_; }
 private:
-    DmDialogManager dialogs_;
     std::set<ProcessInfo> pkgSet_;
     ffrt::mutex pkgSetMutex_;
     std::shared_ptr<IDeviceManagerServiceListener> listener_;

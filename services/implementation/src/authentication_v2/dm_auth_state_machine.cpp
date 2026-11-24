@@ -365,9 +365,6 @@ void DmAuthStateMachine::Run(std::shared_ptr<DmAuthContext> context)
             LOGI("ok state:%{public}d", stateType);
         }
     }
-    if (context->authUiStateMgr != nullptr) {
-        context->authUiStateMgr->GetDialogManager().Finish();
-    }
     LOGI("end");
 }
 

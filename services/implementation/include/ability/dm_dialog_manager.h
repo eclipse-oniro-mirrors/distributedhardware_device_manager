@@ -16,32 +16,54 @@
 #ifndef OHOS_DM_DIALOG_MANAGER_H
 #define OHOS_DM_DIALOG_MANAGER_H
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
 
+#include "dm_single_instance.h"
+#include "dm_ui_api.h"
+#include "ffrt.h"
+#include "refbase.h"
+
+namespace OHOS {
+class IRemoteObject;
+}
+
 namespace OHOS::DistributedHardware {
-enum class DmDialogType { CONFIRM, SERVICE_CONFIRM, PIN, INPUT };
-struct DmUiBinding;
+class UiModule;
 
 class DmDialogManager {
+    DM_DECLARE_SINGLE_INSTANCE_BASE(DmDialogManager);
+
 public:
-    DmDialogManager() = default;
-    ~DmDialogManager();
     void ShowConfirmDialog(const std::string &param);
     void ShowServiceBindConfirmDialog(const std::string &param);
     void ShowPinDialog(const std::string &param);
     void ShowInputDialog(const std::string &param);
-    void CloseDialog(DmDialogType type);
+    void CloseDialog();
     void Finish();
 
 private:
     class DialogAbilityConnection;
-    friend class UiHost;
+    struct DialogSession;
 
-    void Display(DmDialogType type, const std::string &param);
-    std::mutex mutex_;
-    std::shared_ptr<DmUiBinding> binding_;
+    DmDialogManager();
+    ~DmDialogManager();
+    void Display(uint64_t generation, DmDialogType type, const std::string &param);
+    void OnConnected(const sptr<DialogAbilityConnection> &connection, const sptr<IRemoteObject> &remote,
+        int32_t result);
+    static int32_t SendDialogRequest(const DialogSession &session, uint32_t command);
+    void ShowWindow();
+    static void ClosePresentation(DialogSession &session);
+    void DisconnectSession();
+    void ReleaseModule();
+
+    std::atomic<uint64_t> uiGeneration_{0};
+    ffrt::mutex mutex_;
+    std::unique_ptr<DialogSession> session_;
+    std::shared_ptr<UiModule> module_;
+    int32_t userId_ = -1;
 };
 } // namespace OHOS::DistributedHardware
 #endif // OHOS_DM_DIALOG_MANAGER_H

@@ -31,7 +31,7 @@ void PrepareDialogFuzzTest(FuzzedDataProvider &fdp)
         return;
     }
     auto type = static_cast<DmDialogType>(fdp.ConsumeIntegralInRange(
-        static_cast<int>(DmDialogType::CONFIRM), static_cast<int>(DmDialogType::INPUT)));
+        static_cast<int32_t>(DmDialogType::CONFIRM), static_cast<int32_t>(DmDialogType::INPUT)));
     int32_t userId = -1;
     std::string output;
     auto write = [](void *context, const char *data, size_t size) {

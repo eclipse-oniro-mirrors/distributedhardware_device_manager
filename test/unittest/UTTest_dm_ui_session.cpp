@@ -108,7 +108,6 @@ public:
     {
         api_ = DmGetUiApi();
         ASSERT_NE(api_, nullptr);
-        ASSERT_EQ(api_->version, DM_UI_API_VERSION);
         ASSERT_NE(api_->prepare, nullptr);
         ASSERT_NE(api_->connect, nullptr);
         ASSERT_NE(api_->disconnect, nullptr);
@@ -189,25 +188,28 @@ HWTEST_F(DmUiSession, InvalidArgumentsRejected001, TestSize.Level1)
     EXPECT_EQ(api_->prepare(DmDialogType::PIN, PIN, sizeof(PIN) - 1, &userId_, SavePayload, nullptr), UI_ERROR);
     EXPECT_EQ(api_->connect(nullptr, TEST_USER), UI_ERROR);
     EXPECT_EQ(api_->disconnect(nullptr), UI_ERROR);
+    const sptr<AAFwk::IAbilityConnection> emptyConnection;
+    EXPECT_EQ(api_->connect(&emptyConnection, TEST_USER), UI_ERROR);
+    EXPECT_EQ(api_->disconnect(&emptyConnection), UI_ERROR);
 }
 
 HWTEST_F(DmUiSession, ConnectFallsBackAndDisconnectUsesSameCallback001, TestSize.Level1)
 {
     ability_->failFirstConnect = true;
-    EXPECT_EQ(api_->connect(connection_.GetRefPtr(), TEST_USER), ERR_OK);
+    EXPECT_EQ(api_->connect(&connection_, TEST_USER), ERR_OK);
     EXPECT_EQ(ability_->connects, 2);
     ability_->disconnectResult = UI_ERROR;
-    EXPECT_EQ(api_->disconnect(connection_.GetRefPtr()), UI_ERROR);
+    EXPECT_EQ(api_->disconnect(&connection_), UI_ERROR);
     ability_->disconnectResult = ERR_OK;
-    EXPECT_EQ(api_->disconnect(connection_.GetRefPtr()), ERR_OK);
+    EXPECT_EQ(api_->disconnect(&connection_), ERR_OK);
     EXPECT_EQ(ability_->disconnects, 2);
 }
 
 HWTEST_F(DmUiSession, MissingAbilityManagerRejectsConnect001, TestSize.Level1)
 {
     g_sessionSam = nullptr;
-    EXPECT_EQ(api_->connect(connection_.GetRefPtr(), TEST_USER), UI_ERROR);
-    EXPECT_EQ(api_->disconnect(connection_.GetRefPtr()), UI_ERROR);
+    EXPECT_EQ(api_->connect(&connection_, TEST_USER), UI_ERROR);
+    EXPECT_EQ(api_->disconnect(&connection_), UI_ERROR);
     EXPECT_EQ(ability_->connects, 0);
 }
 } // namespace OHOS::DistributedHardware
