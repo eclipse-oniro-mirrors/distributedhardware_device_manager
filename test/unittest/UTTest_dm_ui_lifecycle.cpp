@@ -26,6 +26,7 @@
 #include "dm_dialog_manager.h"
 #include "dm_ui_api.h"
 #include "ipc_object_stub.h"
+#include "json_object.h"
 #include "string_ex.h"
 
 namespace OHOS::DistributedHardware {
@@ -35,6 +36,8 @@ using namespace std::chrono_literals;
 
 constexpr int32_t UI_ERROR = -1;
 constexpr int32_t TARGET_TERMINATED = -1;
+constexpr int32_t DEFAULT_USER_ID = -1;
+constexpr int32_t SERVICE_USER_ID = 101;
 constexpr uint32_t SHOW_DIALOG = 1;
 constexpr uint32_t CLOSE_DIALOG = 3;
 constexpr int32_t PARCEL_PAIRS = 3;
@@ -42,12 +45,20 @@ constexpr char UI_SO[] = "libdm_ui.z.so";
 constexpr char EMPTY_PARAMS[] = "{}";
 constexpr char PIN_PARAMS[] = "123456";
 constexpr char INPUT_PARAMS[] = "peer";
+constexpr int32_t DEVICE_TYPE = 14;
+constexpr int32_t UPPER_WINDOW_LEVEL = 2;
+constexpr char CONFIRM_PARAMS[] =
+    R"({"REQUESTER":"peer","LOCALDEVICETYPE":14,"APPOPERATION":"read","hostPkgLabel":"Example",)"
+    R"("isProxyBind":true,"appUserData":"app","title":"confirmation"})";
+constexpr char SERVICE_PARAMS[] =
+    R"({"REQUESTER":"peer","userId":101,"isServiceBind":true,"serviceUserData":"service"})";
 
 std::atomic<int> g_attempts{0};
 std::atomic<int> g_opens{0};
 std::atomic<int> g_closes{0};
 std::atomic<int> g_connectCalls{0};
 std::atomic<int> g_disconnectCalls{0};
+std::atomic<int32_t> g_connectUserId{DEFAULT_USER_ID};
 std::atomic<bool> g_failLoad{false};
 std::atomic<bool> g_missingSymbol{false};
 std::atomic<bool> g_missingDisconnect{false};
@@ -58,16 +69,7 @@ std::mutex g_connectionsMutex;
 std::vector<sptr<AAFwk::IAbilityConnection>> g_connections;
 std::thread::id g_connectThread;
 
-int32_t Prepare(DmDialogType, const char *data, size_t size, int32_t *, WriteUiPayload write, void *output)
-{
-    if (write == nullptr || data == nullptr || output == nullptr) {
-        return UI_ERROR;
-    }
-    write(output, data, size);
-    return ERR_OK;
-}
-
-int32_t Connect(const void *value, int32_t)
+int32_t Connect(const void *value, int32_t userId)
 {
     ++g_connectCalls;
     if (g_failConnect || value == nullptr) {
@@ -79,6 +81,7 @@ int32_t Connect(const void *value, int32_t)
     }
     std::lock_guard lock(g_connectionsMutex);
     g_connections.push_back(callback);
+    g_connectUserId = userId;
     g_connectThread = std::this_thread::get_id();
     return ERR_OK;
 }
@@ -98,8 +101,8 @@ int32_t Disconnect(const void *value)
 
 const DmUiApi *GetTestApi()
 {
-    static const DmUiApi api{Prepare, Connect, Disconnect};
-    static const DmUiApi incompleteApi{Prepare, Connect, nullptr};
+    static const DmUiApi api{Connect, Disconnect};
+    static const DmUiApi incompleteApi{Connect, nullptr};
     return g_missingDisconnect ? &incompleteApi : &api;
 }
 
@@ -150,10 +153,11 @@ public:
         EXPECT_EQ(data.ReadString16(), u"abilityName");
         auto ability = Str16ToStr8(data.ReadString16());
         EXPECT_EQ(data.ReadString16(), u"parameters");
-        EXPECT_FALSE(data.ReadString16().empty());
         {
             std::lock_guard lock(mutex_);
             ability_ = std::move(ability);
+            payload_ = Str16ToStr8(data.ReadString16());
+            EXPECT_FALSE(payload_.empty());
         }
         ++shows;
         return ERR_OK;
@@ -171,12 +175,19 @@ public:
         return closeThread_;
     }
 
+    std::string Payload()
+    {
+        std::lock_guard lock(mutex_);
+        return payload_;
+    }
+
     std::atomic<int> shows{0};
     std::atomic<int> closes{0};
 
 private:
     std::mutex mutex_;
     std::string ability_;
+    std::string payload_;
     std::thread::id closeThread_;
 };
 
@@ -189,6 +200,7 @@ public:
         g_closes = 0;
         g_connectCalls = 0;
         g_disconnectCalls = 0;
+        g_connectUserId = DEFAULT_USER_ID;
         g_failLoad = false;
         g_missingSymbol = false;
         g_missingDisconnect = false;
@@ -269,10 +281,18 @@ HWTEST_F(DmUiLifecycle, BindingWithoutDialogKeepsModuleUnloaded001, TestSize.Lev
 
 HWTEST_F(DmUiLifecycle, FourDialogsReuseConnectionAndModule001, TestSize.Level1)
 {
-    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    dialogs_.ShowConfirmDialog(CONFIRM_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
     EmitConnected(0);
     ExpectDisplay(1, "ConfirmUIExtAbility");
+    JsonObject confirmation(peer_->Payload());
+    EXPECT_EQ(confirmation["deviceName"].Get<std::string>(), INPUT_PARAMS);
+    EXPECT_EQ(confirmation["deviceType"].Get<int32_t>(), DEVICE_TYPE);
+    EXPECT_EQ(confirmation["hostPkgLabel"].Get<std::string>(), "Example");
+    EXPECT_EQ(confirmation["appOperationStr"].Get<std::string>(), "read");
+    EXPECT_EQ(confirmation["appUserData"].Get<std::string>(), "app");
+    EXPECT_EQ(confirmation["title"].Get<std::string>(), "confirmation");
+    EXPECT_TRUE(confirmation["isProxyBind"].Get<bool>());
 
     dialogs_.CloseDialog();
     ASSERT_TRUE(WaitUntil([&] { return peer_->closes == 1; }));
@@ -291,6 +311,48 @@ HWTEST_F(DmUiLifecycle, FourDialogsReuseConnectionAndModule001, TestSize.Level1)
     EXPECT_EQ(g_disconnectCalls, 1);
     EXPECT_EQ(ConnectionCount(), 1);
     EXPECT_EQ(peer_->closes, 2);
+}
+
+HWTEST_F(DmUiLifecycle, DialogPayloadKeepsUserAcrossFinish001, TestSize.Level1)
+{
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    EXPECT_EQ(JsonObject(peer_->Payload())["serviceUserData"].Get<std::string>(), "service");
+
+    dialogs_.CloseDialog();
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ExpectDisplay(2, "PincodeUIExtAbility");
+    JsonObject pin(peer_->Payload());
+    EXPECT_EQ(pin["pinCode"].Get<std::string>(), PIN_PARAMS);
+    EXPECT_EQ(pin["serviceUserData"].Get<std::string>(), "service");
+    EXPECT_EQ(ConnectionCount(), 1);
+    dialogs_.Finish();
+
+    dialogs_.ShowConfirmDialog(R"({"userId":-1})");
+    ASSERT_EQ(ConnectionCount(), 2);
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EmitConnected(1);
+    ExpectDisplay(3, "ConfirmUIExtAbility");
+}
+
+HWTEST_F(DmUiLifecycle, PendingConnectionKeepsBaseDialogFields001, TestSize.Level1)
+{
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1);
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    EXPECT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(peer_->shows, 0);
+
+    EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    JsonObject payload(peer_->Payload());
+    EXPECT_EQ(payload["targetDeviceName"].Get<std::string>(), INPUT_PARAMS);
+    EXPECT_EQ(payload["sysDialogZOrder"].Get<int32_t>(), UPPER_WINDOW_LEVEL);
+    EXPECT_TRUE(payload["isServiceBind"].Get<bool>());
+    EXPECT_EQ(payload["serviceUserData"].Get<std::string>(), "service");
 }
 
 HWTEST_F(DmUiLifecycle, BaseThreadDispatchAndClose001, TestSize.Level1)

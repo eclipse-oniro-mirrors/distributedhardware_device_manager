@@ -5519,6 +5519,11 @@ ohos_unittest("UTTest_dm_ui_lifecycle") {
     "${servicesimpl_path}/include/ability",
     "${common_path}/include",
   ]
+  deps = [
+    "${innerkits_path}/native_cpp:devicemanagersdk",
+    "${json_path}:devicemanagerjson",
+    "${utils_path}:devicemanagerutils",
+  ]
   defines = [
     "HI_LOG_ENABLE",
     "DH_LOG_TAG=\"DmUiLifecycleTest\"",
@@ -5556,16 +5561,9 @@ ohos_unittest("UTTest_dm_ui_session") {
   include_dirs = [
     "${servicesimpl_path}/include/ability",
     "${common_path}/include",
-    "${json_path}/include",
-    "${utils_path}/include",
     "mock",
   ]
   defines = [ "HI_LOG_ENABLE", "DH_LOG_TAG=\"DmUiSessionTest\"", "LOG_DOMAIN=0xD004110" ]
-  deps = [
-    "${innerkits_path}/native_cpp:devicemanagersdk",
-    "${json_path}:devicemanagerjson",
-    "${utils_path}:devicemanagerutils",
-  ]
   external_deps = [
     "ability_base:want",
     "ability_runtime:ability_connect_callback_stub",
@@ -5574,7 +5572,6 @@ ohos_unittest("UTTest_dm_ui_session") {
     "googletest:gmock",
     "googletest:gtest_main",
     "hilog:libhilog",
-    "init:libbegetutil",
     "ipc:ipc_core",
     "samgr:samgr_proxy",
   ]

@@ -16,17 +16,13 @@
 #ifndef OHOS_DM_UI_API_H
 #define OHOS_DM_UI_API_H
 
-#include <cstddef>
 #include <cstdint>
 
 namespace OHOS::DistributedHardware {
-enum class DmDialogType : int32_t { CONFIRM, SERVICE_CONFIRM, PIN, INPUT };
 constexpr char DM_UI_API_SYMBOL[] = "DmGetUiApi";
 
 // Arguments are borrowed only for the duration of each call.
-using WriteUiPayload = void (*)(void *, const char *, size_t);
 struct DmUiApi {
-    int32_t (*prepare)(DmDialogType, const char *, size_t, int32_t *, WriteUiPayload, void *);
     // connection points to a host-owned sptr<AAFwk::IAbilityConnection>.
     int32_t (*connect)(const void *connection, int32_t userId);
     int32_t (*disconnect)(const void *connection);

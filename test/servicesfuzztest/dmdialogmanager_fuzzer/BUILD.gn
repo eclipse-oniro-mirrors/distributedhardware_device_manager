@@ -51,9 +51,21 @@ ohos_fuzztest("DmDialogManagerFuzzTest") {
     "-fno-omit-frame-pointer",
   ]
 
-  sources = [ "dm_dialog_manager_fuzzer.cpp" ]
+  ldflags = [
+    "-Wl,--wrap=dlopen",
+    "-Wl,--defsym=__wrap_dlopen=WrapDlopen",
+  ]
 
-  deps = [ "${servicesimpl_path}:dm_ui" ]
+  sources = [
+    "${servicesimpl_path}/src/ability/standard/dm_dialog_manager.cpp",
+    "dm_dialog_manager_fuzzer.cpp",
+  ]
+
+  deps = [
+    "${innerkits_path}/native_cpp:devicemanagersdk",
+    "${json_path}:devicemanagerjson",
+    "${utils_path}:devicemanagerutils",
+  ]
 
   defines = [
     "HI_LOG_ENABLE",
@@ -62,13 +74,11 @@ ohos_fuzztest("DmDialogManagerFuzzTest") {
   ]
 
   external_deps = [
-    "ability_base:base",
-    "ability_runtime:ability_manager",
+    "ability_runtime:ability_connect_callback_stub",
     "c_utils:utils",
     "ffrt:libffrt",
     "hilog:libhilog",
-    "ipc:ipc_single",
-    "samgr:samgr_proxy",
+    "ipc:ipc_core",
   ]
 }
 

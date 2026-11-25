@@ -19,32 +19,38 @@
 #include <atomic>
 #include <mutex>
 #include <new>
-#include <optional>
 #include <utility>
 
 #include "ability_connect_callback_stub.h"
+#include "dm_anonymous.h"
+#include "dm_constants.h"
 #include "dm_log.h"
 #include "dm_ui_api.h"
+#include "dm_ui_constants.h"
 #include "ffrt.h"
+#include "json_object.h"
 #include "message_parcel.h"
 #include "string_ex.h"
 
 namespace OHOS::DistributedHardware {
 namespace {
 constexpr char UI_LIBRARY[] = "libdm_ui.z.so";
-constexpr char UI_BUNDLE[] = "com.ohos.devicemanagerui";
-constexpr char CONFIRM_ABILITY[] = "com.ohos.devicemanagerui.ConfirmUIExtAbility";
-constexpr char PIN_ABILITY[] = "com.ohos.devicemanagerui.PincodeUIExtAbility";
-constexpr char INPUT_ABILITY[] = "com.ohos.devicemanagerui.InputUIExtAbility";
+constexpr char DM_UI_BUNDLE_NAME[] = "com.ohos.devicemanagerui";
+constexpr char CONFIRM_ABILITY_NAME[] = "com.ohos.devicemanagerui.ConfirmUIExtAbility";
+constexpr char PIN_ABILITY_NAME[] = "com.ohos.devicemanagerui.PincodeUIExtAbility";
+constexpr char INPUT_ABILITY_NAME[] = "com.ohos.devicemanagerui.InputUIExtAbility";
 constexpr uint32_t SHOW_DIALOG = 1;
 constexpr uint32_t CLOSE_DIALOG = 3;
 constexpr int32_t PARCEL_PAIRS = 3;
 constexpr int32_t UI_FAILURE = -1;
+constexpr int32_t WINDOW_LEVEL_UPPER = 2;
+constexpr int32_t WINDOW_LEVEL_DEFAULT = 1;
+constexpr int32_t PROXY_DEFAULT = 11;
+constexpr char TAG_USER_ID[] = "userId";
 
 bool HasRequiredUiFunctions(const DmUiApi *api)
 {
-    return api != nullptr && api->prepare != nullptr && api->connect != nullptr &&
-        api->disconnect != nullptr;
+    return api != nullptr && api->connect != nullptr && api->disconnect != nullptr;
 }
 
 } // namespace
@@ -127,28 +133,9 @@ private:
     std::shared_ptr<UiModule> pendingModule_;
 };
 
-namespace {
-struct Presentation {
-    DmDialogType type;
-    std::string payload;
-};
-
-const char *AbilityName(DmDialogType type)
-{
-    if (type == DmDialogType::PIN) {
-        return PIN_ABILITY;
-    }
-    if (type == DmDialogType::INPUT) {
-        return INPUT_ABILITY;
-    }
-    return CONFIRM_ABILITY;
-}
-
-} // namespace
-
 struct DmDialogManager::DialogSession {
     int32_t userId;
-    std::optional<Presentation> presentation;
+    bool hasPresentation;
     sptr<DialogAbilityConnection> connection;
     sptr<IRemoteObject> remote;
 };
@@ -157,26 +144,147 @@ DmDialogManager::DmDialogManager() = default;
 DmDialogManager::~DmDialogManager() = default;
 DM_IMPLEMENT_SINGLE_INSTANCE(DmDialogManager);
 
-void DmDialogManager::ShowConfirmDialog(const std::string &param)
+void DmDialogManager::ConfigLocalInfo(const JsonObject &jsonObject)
 {
-    Display(uiGeneration_, DmDialogType::CONFIRM, param);
+    if (IsBool(jsonObject, PARAM_KEY_IS_PROXY_BIND)) {
+        isProxyBind_ = jsonObject[PARAM_KEY_IS_PROXY_BIND].Get<bool>();
+    }
+    if (IsBool(jsonObject, PARAM_KEY_IS_SERVICE_BIND)) {
+        isServiceBind_ = jsonObject[PARAM_KEY_IS_SERVICE_BIND].Get<bool>();
+    }
+    if (IsString(jsonObject, SERVICE_USER_DATA)) {
+        serviceUserData_ = jsonObject[SERVICE_USER_DATA].Get<std::string>();
+    }
+    if (IsString(jsonObject, TITLE)) {
+        title_ = jsonObject[TITLE].Get<std::string>();
+    }
+    if (IsInt32(jsonObject, TAG_USER_ID)) {
+        userId_ = jsonObject[TAG_USER_ID].Get<std::int32_t>();
+    }
 }
 
 void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
 {
-    Display(uiGeneration_, DmDialogType::SERVICE_CONFIRM, param);
+    const auto generation = uiGeneration_.load();
+    std::string deviceName = "";
+    std::string appOperationStr = "";
+    std::string customDescriptionStr = "";
+    std::string hostPkgLabel = "";
+    int32_t deviceType = -1;
+    {
+        std::lock_guard<ffrt::mutex> lock(mutex_);
+        if (generation != uiGeneration_) {
+            return;
+        }
+        JsonObject jsonObject(param);
+        if (!jsonObject.IsDiscarded()) {
+            if (IsString(jsonObject, DmUiConstants::TAG_REQUESTER)) {
+                deviceName = jsonObject[DmUiConstants::TAG_REQUESTER].Get<std::string>();
+            }
+            if (IsString(jsonObject, DmUiConstants::TAG_APP_OPERATION)) {
+                appOperationStr = jsonObject[DmUiConstants::TAG_APP_OPERATION].Get<std::string>();
+            }
+            if (IsString(jsonObject, DmUiConstants::TAG_CUSTOM_DESCRIPTION)) {
+                customDescriptionStr = jsonObject[DmUiConstants::TAG_CUSTOM_DESCRIPTION].Get<std::string>();
+            }
+            if (IsInt32(jsonObject, DmUiConstants::TAG_LOCAL_DEVICE_TYPE)) {
+                deviceType = jsonObject[DmUiConstants::TAG_LOCAL_DEVICE_TYPE].Get<std::int32_t>();
+            }
+            if (IsString(jsonObject, DmUiConstants::TAG_HOST_PKGLABEL)) {
+                hostPkgLabel = jsonObject[DmUiConstants::TAG_HOST_PKGLABEL].Get<std::string>();
+            }
+            ConfigLocalInfo(jsonObject);
+        }
+
+        bundleName_ = DM_UI_BUNDLE_NAME;
+        abilityName_ = CONFIRM_ABILITY_NAME;
+        deviceName_ = std::move(deviceName);
+        appOperationStr_ = std::move(appOperationStr);
+        customDescriptionStr_ = std::move(customDescriptionStr);
+        deviceType_ = deviceType;
+        hostPkgLabel_ = std::move(hostPkgLabel);
+        DisplayLocked();
+    }
+}
+
+void DmDialogManager::ShowConfirmDialog(const std::string &param)
+{
+    const auto generation = uiGeneration_.load();
+    std::string deviceName = "";
+    std::string appOperationStr = "";
+    std::string customDescriptionStr = "";
+    std::string hostPkgLabel = "";
+    int32_t deviceType = -1;
+    {
+        std::lock_guard<ffrt::mutex> lock(mutex_);
+        if (generation != uiGeneration_) {
+            return;
+        }
+        JsonObject jsonObject(param);
+        if (!jsonObject.IsDiscarded()) {
+            if (IsString(jsonObject, DmUiConstants::TAG_REQUESTER)) {
+                deviceName = jsonObject[DmUiConstants::TAG_REQUESTER].Get<std::string>();
+            }
+            if (IsString(jsonObject, DmUiConstants::TAG_APP_OPERATION)) {
+                appOperationStr = jsonObject[DmUiConstants::TAG_APP_OPERATION].Get<std::string>();
+            }
+            if (IsString(jsonObject, DmUiConstants::TAG_CUSTOM_DESCRIPTION)) {
+                customDescriptionStr = jsonObject[DmUiConstants::TAG_CUSTOM_DESCRIPTION].Get<std::string>();
+            }
+            if (IsInt32(jsonObject, DmUiConstants::TAG_LOCAL_DEVICE_TYPE)) {
+                deviceType = jsonObject[DmUiConstants::TAG_LOCAL_DEVICE_TYPE].Get<std::int32_t>();
+            }
+            if (IsString(jsonObject, DmUiConstants::TAG_HOST_PKGLABEL)) {
+                hostPkgLabel = jsonObject[DmUiConstants::TAG_HOST_PKGLABEL].Get<std::string>();
+            }
+            if (IsBool(jsonObject, PARAM_KEY_IS_PROXY_BIND)) {
+                isProxyBind_ = jsonObject[PARAM_KEY_IS_PROXY_BIND].Get<bool>();
+            }
+            if (IsString(jsonObject, APP_USER_DATA)) {
+                appUserData_ = jsonObject[APP_USER_DATA].Get<std::string>();
+            }
+            if (IsString(jsonObject, TITLE)) {
+                title_ = jsonObject[TITLE].Get<std::string>();
+            }
+        }
+
+        bundleName_ = DM_UI_BUNDLE_NAME;
+        abilityName_ = CONFIRM_ABILITY_NAME;
+        deviceName_ = std::move(deviceName);
+        appOperationStr_ = std::move(appOperationStr);
+        customDescriptionStr_ = std::move(customDescriptionStr);
+        deviceType_ = deviceType;
+        hostPkgLabel_ = std::move(hostPkgLabel);
+        DisplayLocked();
+    }
 }
 
 void DmDialogManager::ShowPinDialog(const std::string &param)
 {
     const auto generation = uiGeneration_.load();
-    ffrt::submit([this, generation, param]() { Display(generation, DmDialogType::PIN, param); },
-        ffrt::task_attr().name("pinDialog"));
+    ffrt::submit([this, generation, param]() {
+        std::lock_guard lock(mutex_);
+        if (generation != uiGeneration_) {
+            return;
+        }
+        bundleName_ = DM_UI_BUNDLE_NAME;
+        abilityName_ = PIN_ABILITY_NAME;
+        pinCode_ = param;
+        DisplayLocked();
+    }, ffrt::task_attr().name("pinDialog"));
 }
 
 void DmDialogManager::ShowInputDialog(const std::string &param)
 {
-    Display(uiGeneration_, DmDialogType::INPUT, param);
+    const auto generation = uiGeneration_.load();
+    std::lock_guard lock(mutex_);
+    if (generation != uiGeneration_) {
+        return;
+    }
+    targetDeviceName_ = param;
+    bundleName_ = DM_UI_BUNDLE_NAME;
+    abilityName_ = INPUT_ABILITY_NAME;
+    DisplayLocked();
 }
 
 void DmDialogManager::CloseDialog()
@@ -187,9 +295,9 @@ void DmDialogManager::CloseDialog()
     }
     if (session_->connection->state == DialogAbilityConnection::State::DISCONNECTED) {
         session_.reset();
-        return;
+    } else {
+        ClosePresentation(*session_);
     }
-    ClosePresentation(*session_);
 }
 
 void DmDialogManager::Finish()
@@ -202,7 +310,6 @@ void DmDialogManager::ReleaseModule()
 {
     DisconnectSession();
     module_.reset();
-    userId_ = -1;
     // Requests submitted before this release must not reopen the UI module.
     ++uiGeneration_;
 }
@@ -230,40 +337,23 @@ void DmDialogManager::OnConnected(const sptr<DialogAbilityConnection> &connectio
         return;
     }
     session_->remote = remote;
-    if (session_->presentation) {
+    if (session_->hasPresentation) {
         ShowWindow();
     }
 }
 
-void DmDialogManager::Display(uint64_t generation, DmDialogType type, const std::string &param)
+void DmDialogManager::DisplayLocked()
 {
-    std::lock_guard lock(mutex_);
-    if (generation != uiGeneration_) {
-        return;
-    }
     if (module_ == nullptr) {
         module_ = UiModule::Load();
         if (module_ == nullptr) {
             return;
         }
     }
-    int32_t userId = userId_;
-    std::string payload;
-    auto writePayload = [](void *output, const char *data, size_t size) {
-        if (output != nullptr && data != nullptr) {
-            static_cast<std::string *>(output)->assign(data, size);
-        }
-    };
-    if (module_->Api().prepare(type, param.data(), param.size(), &userId, writePayload, &payload) !=
-        ERR_OK) {
-        LOGE("UI prepare failed");
-        return;
-    }
-    userId_ = userId;
-    if (session_ && session_->userId == userId) {
+    if (session_ && session_->userId == userId_) {
         const auto state = session_->connection->state.load();
         if (state == DialogAbilityConnection::State::PENDING || state == DialogAbilityConnection::State::CONNECTED) {
-            session_->presentation = Presentation{type, std::move(payload)};
+            session_->hasPresentation = true;
             if (session_->remote != nullptr) {
                 ShowWindow();
             }
@@ -276,17 +366,16 @@ void DmDialogManager::Display(uint64_t generation, DmDialogType type, const std:
     if (connection == nullptr) {
         return;
     }
-    session_ = std::make_unique<DialogSession>(DialogSession{userId, Presentation{type, std::move(payload)},
-        connection, nullptr});
+    session_ = std::make_unique<DialogSession>(DialogSession{userId_, true, connection, nullptr});
     const sptr<AAFwk::IAbilityConnection> callback = connection;
-    int32_t result = module_->Api().connect(&callback, userId);
+    int32_t result = module_->Api().connect(&callback, userId_);
     if (result != ERR_OK) {
         LOGE("UI connect failed result=%{public}d", result);
         session_.reset();
     }
 }
 
-int32_t DmDialogManager::SendDialogRequest(const DialogSession &session, uint32_t command)
+int32_t DmDialogManager::SendDialogRequest(const DialogSession &session, uint32_t command) const
 {
     if (session.remote == nullptr) {
         return UI_FAILURE;
@@ -295,10 +384,28 @@ int32_t DmDialogManager::SendDialogRequest(const DialogSession &session, uint32_
     MessageParcel reply;
     MessageOption option;
     if (command == SHOW_DIALOG) {
-        if (!session.presentation || !data.WriteInt32(PARCEL_PAIRS) || !data.WriteString16(u"bundleName") ||
-            !data.WriteString16(Str8ToStr16(UI_BUNDLE)) || !data.WriteString16(u"abilityName") ||
-            !data.WriteString16(Str8ToStr16(AbilityName(session.presentation->type))) ||
-            !data.WriteString16(u"parameters") || !data.WriteString16(Str8ToStr16(session.presentation->payload))) {
+        JsonObject param;
+        param["ability.want.params.uiExtensionType"] = "sysDialog/common";
+        param["sysDialogZOrder"] = abilityName_ == INPUT_ABILITY_NAME ? WINDOW_LEVEL_UPPER : WINDOW_LEVEL_DEFAULT;
+        param["isProxyBind"] = isProxyBind_;
+        param["isServiceBind"] = isServiceBind_;
+        param["appUserData"] = appUserData_;
+        param["serviceUserData"] = serviceUserData_;
+        param["title"] = title_;
+        param["pinCode"] = pinCode_;
+        param["deviceName"] = deviceName_;
+        param["appOperationStr"] = appOperationStr_;
+        param["customDescriptionStr"] = customDescriptionStr_;
+        param["deviceType"] = deviceType_;
+        param["serviceType"] = serviceType_;
+        param[TAG_TARGET_DEVICE_NAME] = targetDeviceName_;
+        param[DmUiConstants::TAG_HOST_PKGLABEL] = hostPkgLabel_;
+        param["disableUpGesture"] = 1;
+        param["metaType"] = PROXY_DEFAULT;
+        if (!session.hasPresentation || !data.WriteInt32(PARCEL_PAIRS) || !data.WriteString16(u"bundleName") ||
+            !data.WriteString16(Str8ToStr16(bundleName_)) || !data.WriteString16(u"abilityName") ||
+            !data.WriteString16(Str8ToStr16(abilityName_)) || !data.WriteString16(u"parameters") ||
+            !data.WriteString16(Str8ToStr16(param.Dump()))) {
             LOGE("UI show parcel write failed");
             return UI_FAILURE;
         }
@@ -317,10 +424,10 @@ void DmDialogManager::ShowWindow()
 
 void DmDialogManager::ClosePresentation(DialogSession &session)
 {
-    if (!session.presentation) {
+    if (!session.hasPresentation) {
         return;
     }
-    session.presentation.reset();
+    session.hasPresentation = false;
     if (session.remote == nullptr) {
         return;
     }

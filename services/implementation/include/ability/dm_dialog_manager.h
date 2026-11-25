@@ -22,7 +22,6 @@
 #include <string>
 
 #include "dm_single_instance.h"
-#include "dm_ui_api.h"
 #include "ffrt.h"
 #include "refbase.h"
 
@@ -31,6 +30,7 @@ class IRemoteObject;
 }
 
 namespace OHOS::DistributedHardware {
+class JsonObject;
 class UiModule;
 
 class DmDialogManager {
@@ -50,12 +50,13 @@ private:
 
     DmDialogManager();
     ~DmDialogManager();
-    void Display(uint64_t generation, DmDialogType type, const std::string &param);
+    void ConfigLocalInfo(const JsonObject &jsonObject);
+    void DisplayLocked();
     void OnConnected(const sptr<DialogAbilityConnection> &connection, const sptr<IRemoteObject> &remote,
         int32_t result);
-    static int32_t SendDialogRequest(const DialogSession &session, uint32_t command);
+    int32_t SendDialogRequest(const DialogSession &session, uint32_t command) const;
     void ShowWindow();
-    static void ClosePresentation(DialogSession &session);
+    void ClosePresentation(DialogSession &session);
     void DisconnectSession();
     void ReleaseModule();
 
@@ -63,6 +64,21 @@ private:
     ffrt::mutex mutex_;
     std::unique_ptr<DialogSession> session_;
     std::shared_ptr<UiModule> module_;
+    std::string bundleName_;
+    std::string abilityName_;
+    std::string deviceName_;
+    std::string targetDeviceName_;
+    std::string appOperationStr_;
+    std::string customDescriptionStr_;
+    std::string pinCode_;
+    std::string serviceType_;
+    std::string hostPkgLabel_;
+    int32_t deviceType_ = -1;
+    bool isProxyBind_ = false;
+    bool isServiceBind_ = false;
+    std::string appUserData_;
+    std::string serviceUserData_;
+    std::string title_;
     int32_t userId_ = -1;
 };
 } // namespace OHOS::DistributedHardware
