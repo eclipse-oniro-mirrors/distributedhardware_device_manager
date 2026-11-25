@@ -271,7 +271,8 @@ void DmDialogManager::ShowPinDialog(const std::string &param)
         abilityName_ = PIN_ABILITY_NAME;
         pinCode_ = param;
         DisplayLocked();
-    }, ffrt::task_attr().name("pinDialog"));
+    },
+        ffrt::task_attr().name("pinDialog"));
 }
 
 void DmDialogManager::ShowInputDialog(const std::string &param)
