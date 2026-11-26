@@ -134,18 +134,6 @@ bool IsDeviceManagerNapiNull(napi_env env, napi_value thisVar, DeviceManagerNapi
     return true;
 }
 
-void RejectDeferredWhenInstanceMissing(napi_env env, napi_deferred deferred)
-{
-    if (deferred == nullptr) {
-        return;
-    }
-    napi_handle_scope scope = nullptr;
-    if (napi_open_handle_scope(env, &scope) == napi_ok && scope != nullptr) {
-        napi_value error = CreateBusinessError(env, ERR_DM_POINT_NULL, false);
-        napi_reject_deferred(env, deferred, error);
-        napi_close_handle_scope(env, scope);
-    }
-}
 } // namespace
 
 thread_local napi_ref DeviceManagerNapi::sConstructor_ = nullptr;
@@ -608,7 +596,6 @@ void DmNapiGetDeviceProfileInfoListCallback::OnResult(const std::vector<DmDevice
         DeviceManagerNapi *deviceManagerNapi = DeviceManagerNapi::GetDeviceManagerNapi(callback->bundleName);
         if (deviceManagerNapi == nullptr) {
             LOGE("deviceManagerNapi not find for bundleName %{public}s", callback->bundleName.c_str());
-            RejectDeferredWhenInstanceMissing(callback->env, callback->deferred);
         } else {
             deviceManagerNapi->OnGetDeviceProfileInfoListCallbackResult(callback);
         }
@@ -3096,7 +3083,6 @@ void DmNapiGetDeviceIconInfoCallback::OnResult(const OHOS::DistributedHardware::
         DeviceManagerNapi *deviceManagerNapi = DeviceManagerNapi::GetDeviceManagerNapi(callback->bundleName);
         if (deviceManagerNapi == nullptr) {
             LOGE("deviceManagerNapi not find for bundleName %{public}s", callback->bundleName.c_str());
-            RejectDeferredWhenInstanceMissing(callback->env, callback->deferred);
         } else {
             deviceManagerNapi->OnGetDeviceIconInfoCallbackResult(callback);
         }
@@ -3146,7 +3132,6 @@ void DmNapiSetLocalDeviceNameCallback::OnResult(int32_t code)
         DeviceManagerNapi *deviceManagerNapi = DeviceManagerNapi::GetDeviceManagerNapi(callback->bundleName);
         if (deviceManagerNapi == nullptr) {
             LOGE("deviceManagerNapi not find for bundleName %{public}s", callback->bundleName.c_str());
-            RejectDeferredWhenInstanceMissing(callback->env, callback->deferred);
         } else {
             deviceManagerNapi->OnSetLocalDeviceNameCallbackResult(callback);
         }
@@ -3196,7 +3181,6 @@ void DmNapiSetRemoteDeviceNameCallback::OnResult(int32_t code)
         DeviceManagerNapi *deviceManagerNapi = DeviceManagerNapi::GetDeviceManagerNapi(callback->bundleName);
         if (deviceManagerNapi == nullptr) {
             LOGE("deviceManagerNapi not find for bundleName %{public}s", callback->bundleName.c_str());
-            RejectDeferredWhenInstanceMissing(callback->env, callback->deferred);
         } else {
             deviceManagerNapi->OnSetRemoteDeviceNameCallbackResult(callback);
         }
