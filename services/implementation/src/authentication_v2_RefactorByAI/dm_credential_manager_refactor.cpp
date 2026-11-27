@@ -56,8 +56,7 @@ struct CredentialDataInfo {
     std::string authCode;
     std::string peerDeviceId;
     std::string userId;
-    CredentialDataInfo() :
-        credentialType(UNKNOWN_CREDENTIAL_TYPE)
+    CredentialDataInfo() : credentialType(UNKNOWN_CREDENTIAL_TYPE)
     {
     }
     ~CredentialDataInfo()
