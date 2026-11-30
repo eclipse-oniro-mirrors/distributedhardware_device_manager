@@ -350,6 +350,7 @@ void AuthSrcManagerCred::AuthDeviceSessionKey(int64_t requestId, const uint8_t *
         return;
     }
     context_->accesser.sessionKey = std::vector<unsigned char>(sessionKey, sessionKey + sessionKeyLen);
+    context_->sessionKeyReceived.store(true);
     context_->authStateMachine->NotifyEventFinish(ON_SESSION_KEY_RETURNED);
 }
 
@@ -369,6 +370,7 @@ void AuthSinkManagerCred::AuthDeviceSessionKey(int64_t requestId, const uint8_t 
         return;
     }
     context_->accessee.sessionKey = std::vector<unsigned char>(sessionKey, sessionKey + sessionKeyLen);
+    context_->sessionKeyReceived.store(true);
     context_->authStateMachine->NotifyEventFinish(ON_SESSION_KEY_RETURNED);
 }
 
