@@ -120,6 +120,8 @@ enum class DMBussinessErrorCode : int32_t {
     DM_ERR_DISCOVERY_INVALID = 11600104,
     // Publish invalid.
     DM_ERR_PUBLISH_INVALID = 11600105,
+    // Not supported in emulator-form builds.
+    DM_ERR_EMULATOR_MODE_NOT_SUPPORT = 804,
 };
 
 const std::string ERR_MESSAGE_NO_PERMISSION = "Permission verify failed.";
@@ -130,6 +132,8 @@ const std::string ERR_MESSAGE_OBTAIN_SERVICE = "Failed to obtain the service.";
 const std::string ERR_MESSAGE_AUTHENTICATION_INVALID = "Authentication invalid.";
 const std::string ERR_MESSAGE_DISCOVERY_INVALID = "Discovery invalid.";
 const std::string ERR_MESSAGE_PUBLISH_INVALID = "Publish invalid.";
+const std::string ERR_MESSAGE_EMULATOR_MODE_NOT_SUPPORTED =
+    "Not supported in emulator-form builds; the operation is not executed.";
 
 napi_value GenerateBusinessError(napi_env env, int32_t err, const std::string &msg)
 {
@@ -223,6 +227,11 @@ napi_value CreateBusinessError(napi_env env, int32_t errCode, bool isAsync = tru
         case ERR_DM_NOT_SYSTEM_APP:
             error = CreateErrorForCall(env, static_cast<int32_t>(DMBussinessErrorCode::ERR_NOT_SYSTEM_APP),
                 ERR_MESSAGE_NOT_SYSTEM_APP, isAsync);
+            break;
+        case ERR_DM_EMULATOR_MODE_NOT_SUPPORT:
+            error = CreateErrorForCall(env,
+                static_cast<int32_t>(DMBussinessErrorCode::DM_ERR_EMULATOR_MODE_NOT_SUPPORT),
+                ERR_MESSAGE_EMULATOR_MODE_NOT_SUPPORTED, isAsync);
             break;
         default:
             error = CreateErrorForCall(env, static_cast<int32_t>(DMBussinessErrorCode::DM_ERR_FAILED),

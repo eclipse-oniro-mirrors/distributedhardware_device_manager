@@ -161,6 +161,7 @@ namespace {
         return GetAuthFormPriority(a) >= GetAuthFormPriority(b) ? a : b;
     }
 }
+
 //LCOV_EXCL_START
 DeviceManagerService::~DeviceManagerService()
 {
@@ -1011,6 +1012,10 @@ int32_t DeviceManagerService::GetUuidByNetworkId(const std::string &pkgName, con
 
 int32_t DeviceManagerService::PublishDeviceDiscovery(const std::string &pkgName, const DmPublishInfo &publishInfo)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, PublishDeviceDiscovery not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("The caller: %{public}s does not have permission to call PublishDeviceDiscovery.", pkgName.c_str());
         return ERR_DM_NO_PERMISSION;
@@ -1030,6 +1035,10 @@ int32_t DeviceManagerService::PublishDeviceDiscovery(const std::string &pkgName,
 
 int32_t DeviceManagerService::UnPublishDeviceDiscovery(const std::string &pkgName, int32_t publishId)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, UnPublishDeviceDiscovery not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("The caller: %{public}s does not have permission to call UnPublishDeviceDiscovery.", pkgName.c_str());
         return ERR_DM_NO_PERMISSION;
@@ -1045,6 +1054,10 @@ int32_t DeviceManagerService::UnPublishDeviceDiscovery(const std::string &pkgNam
 int32_t DeviceManagerService::AuthenticateDevice(const std::string &pkgName, int32_t authType,
                                                  const std::string &deviceId, const std::string &extra)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, AuthenticateDevice not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (DmConstrainsManager::GetInstance().CheckOsAccountConstraintEnabled(
         MultipleUserConnector::GetForgroundUserId(), DM_ACCOUNT_CONSTRAINT)) {
         LOGI("contraint enable is true");
@@ -1083,6 +1096,10 @@ int32_t DeviceManagerService::AuthenticateDevice(const std::string &pkgName, int
 
 int32_t DeviceManagerService::UnAuthenticateDevice(const std::string &pkgName, const std::string &networkId)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, UnAuthenticateDevice not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("The caller: %{public}s does not have permission to call UnAuthenticateDevice.", pkgName.c_str());
         return ERR_DM_NO_PERMISSION;
@@ -1124,6 +1141,10 @@ int32_t DeviceManagerService::UnAuthenticateDevice(const std::string &pkgName, c
 
 int32_t DeviceManagerService::StopAuthenticateDevice(const std::string &pkgName)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StopAuthenticateDevice not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("The caller: %{public}s does not have permission to call StopAuthenticateDevice.", pkgName.c_str());
         return ERR_DM_NO_PERMISSION;
@@ -1148,22 +1169,9 @@ int32_t DeviceManagerService::StopAuthenticateDevice(const std::string &pkgName)
 int32_t DeviceManagerService::BindDevice(const std::string &pkgName, int32_t authType, const std::string &deviceId,
     const std::string &bindParam)
 {
-    if (DmConstrainsManager::GetInstance().CheckOsAccountConstraintEnabled(
-        MultipleUserConnector::GetForgroundUserId(), DM_ACCOUNT_CONSTRAINT)) {
-        LOGI("contraint enable is true");
-        return ERR_DM_CONSTRAINT_ENABLE;
-    }
-    if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
-        LOGE("No permission");
-        return ERR_DM_NO_PERMISSION;
-    }
-    if (pkgName.empty() || deviceId.empty() || pkgName == std::string(DM_PKG_NAME)) {
-        LOGE("Invalid parameter, pkgName: %{public}s", pkgName.c_str());
-        return ERR_DM_INPUT_PARA_INVALID;
-    }
-    if (!IsDMServiceImplReady()) {
-        LOGE("instance not init or init failed.");
-        return ERR_DM_NOT_INIT;
+    int32_t ret = CheckBindDeviceParams(pkgName, deviceId);
+    if (ret != DM_OK) {
+        return ret;
     }
     std::string queryDeviceId = deviceId;
     std::string udidHash = "";
@@ -1194,14 +1202,10 @@ int32_t DeviceManagerService::BindDevice(const std::string &pkgName, int32_t aut
 
 int32_t DeviceManagerService::UnBindDevice(const std::string &pkgName, const std::string &udidHash)
 {
-    int32_t result = ValidateUnBindDeviceParams(pkgName, udidHash, "");
+    std::string realDeviceId;
+    int32_t result = PrepareUnBindDevice(pkgName, udidHash, realDeviceId);
     if (result != DM_OK) {
         return result;
-    }
-    std::string realDeviceId = udidHash;
-    std::string udidHashTemp = "";
-    if (GetUdidHashByAnoyDeviceId(udidHash, udidHashTemp) == DM_OK) {
-        realDeviceId = udidHashTemp;
     }
     CHECK_NULL_RETURN(softbusListener_, ERR_DM_POINT_NULL);
     std::string udid = "";
@@ -1293,6 +1297,10 @@ std::set<std::pair<std::string, std::string>> DeviceManagerService::GetProxyInfo
 int32_t DeviceManagerService::UnBindDeviceParseExtra(const std::string &pkgName, const std::string &udidHash,
     const std::string &extra)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, UnBindDeviceParseExtra not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     int32_t result = ValidateUnBindDeviceParams(pkgName, udidHash, extra);
     if (result != DM_OK) {
         return result;
@@ -2236,6 +2244,10 @@ void DeviceManagerService::UnloadDMDeviceRiskDetect(IDMDeviceRiskDetect* &riskDe
 int32_t DeviceManagerService::StartDiscovering(const std::string &pkgName,
     const std::map<std::string, std::string> &discoverParam, const std::map<std::string, std::string> &filterOptions)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StartDiscovering not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission() &&
         !PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("No permission");
@@ -2255,6 +2267,10 @@ int32_t DeviceManagerService::StartDiscovering(const std::string &pkgName,
 int32_t DeviceManagerService::StopDiscovering(const std::string &pkgName,
     const std::map<std::string, std::string> &discoverParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StopDiscovering not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission() &&
         !PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("No permission");
@@ -2278,6 +2294,10 @@ int32_t DeviceManagerService::StopDiscovering(const std::string &pkgName,
 int32_t DeviceManagerService::EnableDiscoveryListener(const std::string &pkgName,
     const std::map<std::string, std::string> &discoverParam, const std::map<std::string, std::string> &filterOptions)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, EnableDiscoveryListener not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
         LOGE("no permission");
         return ERR_DM_NO_PERMISSION;
@@ -2294,6 +2314,10 @@ int32_t DeviceManagerService::EnableDiscoveryListener(const std::string &pkgName
 int32_t DeviceManagerService::DisableDiscoveryListener(const std::string &pkgName,
     const std::map<std::string, std::string> &extraParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, DisableDiscoveryListener not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
         LOGE("No permission");
         return ERR_DM_NO_PERMISSION;
@@ -2309,6 +2333,10 @@ int32_t DeviceManagerService::DisableDiscoveryListener(const std::string &pkgNam
 int32_t DeviceManagerService::StartAdvertising(const std::string &pkgName,
     const std::map<std::string, std::string> &advertiseParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StartAdvertising not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
         LOGE("No permission");
         return ERR_DM_NO_PERMISSION;
@@ -2324,6 +2352,10 @@ int32_t DeviceManagerService::StartAdvertising(const std::string &pkgName,
 int32_t DeviceManagerService::StopAdvertising(const std::string &pkgName,
     const std::map<std::string, std::string> &advertiseParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StopAdvertising not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
         LOGE("No permission");
         return ERR_DM_NO_PERMISSION;
@@ -2347,18 +2379,9 @@ int32_t DeviceManagerService::BindTarget(const std::string &pkgName, const PeerT
     const std::map<std::string, std::string> &bindParam)
 {
     LOGI("Start for pkgName = %{public}s", pkgName.c_str());
-    if (DmConstrainsManager::GetInstance().CheckOsAccountConstraintEnabled(
-        MultipleUserConnector::GetForgroundUserId(), DM_ACCOUNT_CONSTRAINT)) {
-        LOGI("contraint enable is true");
-        return ERR_DM_CONSTRAINT_ENABLE;
-    }
-    if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
-        LOGE("No permission");
-        return ERR_DM_NO_PERMISSION;
-    }
-    if (pkgName.empty() || pkgName == std::string(DM_PKG_NAME)) {
-        LOGE("Invalid parameter, pkgName is empty.");
-        return ERR_DM_INPUT_PARA_INVALID;
+    int32_t ret = CheckBindTargetParams(pkgName);
+    if (ret != DM_OK) {
+        return ret;
     }
     if (bindParam.find(PARAM_KEY_META_TYPE) == bindParam.end()) {
         if (!IsDMServiceImplReady()) {
@@ -2395,6 +2418,10 @@ int32_t DeviceManagerService::BindTarget(const std::string &pkgName, const PeerT
 int32_t DeviceManagerService::UnbindTarget(const std::string &pkgName, const PeerTargetId &targetId,
     const std::map<std::string, std::string> &unbindParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, UnbindTarget not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
         LOGE("No permission");
         return ERR_DM_NO_PERMISSION;
@@ -6347,6 +6374,10 @@ void DeviceManagerService::InitTaskOfDelTimeOutAcl()
 int32_t DeviceManagerService::BindServiceTarget(const std::string &pkgName, const PeerTargetId &targetId,
     const std::map<std::string, std::string> &bindParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, BindServiceTarget not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     LOGI("Start for pkgName = %{public}s", pkgName.c_str());
     if (DmConstrainsManager::GetInstance().CheckOsAccountConstraintEnabled(
         MultipleUserConnector::GetForgroundUserId(), DM_ACCOUNT_CONSTRAINT)) {
@@ -6520,6 +6551,10 @@ int32_t DeviceManagerService::UnRegisterServiceInfo(int64_t serviceId)
 int32_t DeviceManagerService::StartPublishService(const std::string &pkgName, int64_t serviceId,
     const DmPublishServiceParam &publishServiceParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StartPublishService not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     LOGI("start, pkgName: %{public}s", pkgName.c_str());
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("No permission");
@@ -6538,6 +6573,10 @@ int32_t DeviceManagerService::StartPublishService(const std::string &pkgName, in
 
 int32_t DeviceManagerService::StopPublishService(const std::string &pkgName, int64_t serviceId)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StopPublishService not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     LOGI("start, pkgName: %{public}s, serviceId: %{public}s",
         pkgName.c_str(), std::to_string(serviceId).c_str());
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
@@ -6557,6 +6596,10 @@ int32_t DeviceManagerService::StopPublishService(const std::string &pkgName, int
 
 int32_t DeviceManagerService::StartDiscoveryService(const std::string &pkgName, const DmDiscoveryServiceParam &disParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StartDiscoveryService not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("No permission");
         return ERR_DM_NO_PERMISSION;
@@ -6579,6 +6622,10 @@ int32_t DeviceManagerService::StartDiscoveryService(const std::string &pkgName, 
 int32_t DeviceManagerService::StopDiscoveryService(const std::string &pkgName,
     const DmDiscoveryServiceParam &discParam)
 {
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, StopDiscoveryService not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
     LOGI("start, pkgName: %{public}s", pkgName.c_str());
     if (!PermissionManager::GetInstance().CheckAccessServicePermission()) {
         LOGE("No permission");
@@ -7254,5 +7301,73 @@ int32_t DeviceManagerService::UnregSvrTrustedPeerStateCbOnSvrPublisher(const std
     LOGI("ret: %{public}d", ret);
     return ret;
 }
+
+int32_t DeviceManagerService::CheckBindDeviceParams(const std::string &pkgName, const std::string &deviceId)
+{
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, BindDevice not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
+    if (DmConstrainsManager::GetInstance().CheckOsAccountConstraintEnabled(
+        MultipleUserConnector::GetForgroundUserId(), DM_ACCOUNT_CONSTRAINT)) {
+        LOGI("contraint enable is true");
+        return ERR_DM_CONSTRAINT_ENABLE;
+    }
+    if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
+        LOGE("No permission");
+        return ERR_DM_NO_PERMISSION;
+    }
+    if (pkgName.empty() || deviceId.empty() || pkgName == std::string(DM_PKG_NAME)) {
+        LOGE("Invalid parameter, pkgName: %{public}s", pkgName.c_str());
+        return ERR_DM_INPUT_PARA_INVALID;
+    }
+    if (!IsDMServiceImplReady()) {
+        LOGE("instance not init or init failed.");
+        return ERR_DM_NOT_INIT;
+    }
+    return DM_OK;
+}
+
+int32_t DeviceManagerService::PrepareUnBindDevice(const std::string &pkgName, const std::string &udidHash,
+    std::string &realDeviceId)
+{
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, UnBindDevice not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
+    int32_t result = ValidateUnBindDeviceParams(pkgName, udidHash, "");
+    if (result != DM_OK) {
+        return result;
+    }
+    realDeviceId = udidHash;
+    std::string udidHashTemp = "";
+    if (GetUdidHashByAnoyDeviceId(udidHash, udidHashTemp) == DM_OK) {
+        realDeviceId = udidHashTemp;
+    }
+    return DM_OK;
+}
+
+int32_t DeviceManagerService::CheckBindTargetParams(const std::string &pkgName)
+{
+    if (IsEmulatorMode()) {
+        LOGW("DM emulator mode, BindTarget not supported.");
+        return ERR_DM_EMULATOR_MODE_NOT_SUPPORT;
+    }
+    if (DmConstrainsManager::GetInstance().CheckOsAccountConstraintEnabled(
+        MultipleUserConnector::GetForgroundUserId(), DM_ACCOUNT_CONSTRAINT)) {
+        LOGI("contraint enable is true");
+        return ERR_DM_CONSTRAINT_ENABLE;
+    }
+    if (!PermissionManager::GetInstance().CheckDataSyncPermission()) {
+        LOGE("No permission");
+        return ERR_DM_NO_PERMISSION;
+    }
+    if (pkgName.empty() || pkgName == std::string(DM_PKG_NAME)) {
+        LOGE("Invalid parameter, pkgName is empty.");
+        return ERR_DM_INPUT_PARA_INVALID;
+    }
+    return DM_OK;
+}
+
 } // namespace DistributedHardware
 } // namespace OHOS

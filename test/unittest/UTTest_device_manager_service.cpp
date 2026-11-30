@@ -1221,5 +1221,24 @@ HWTEST_F(DeviceManagerServiceTest, GetDeviceInfo_3rdFallback_004, testing::ext::
 }
 
 
+/**
+ * @tc.name: IsEmulatorMode_001
+ * @tc.desc: In non-emulator build without DM_EMULATOR_MODE defined, IsEmulatorMode returns false
+ *           and the emulator-mode guard never intercepts core APIs
+ * @tc.type: FUNC
+ * @tc.require: 20261015222759
+ */
+HWTEST_F(DeviceManagerServiceTest, IsEmulatorMode_001, testing::ext::TestSize.Level1)
+{
+    EXPECT_FALSE(DeviceManagerService::IsEmulatorMode());
+    DeletePermission();
+    std::string pkgName;
+    std::map<std::string, std::string> advertiseParam;
+    int32_t ret = DeviceManagerService::GetInstance().StartAdvertising(pkgName, advertiseParam);
+    EXPECT_NE(ret, ERR_DM_EMULATOR_MODE_NOT_SUPPORT);
+    ret = DeviceManagerService::GetInstance().StopAdvertising(pkgName, advertiseParam);
+    EXPECT_NE(ret, ERR_DM_EMULATOR_MODE_NOT_SUPPORT);
+}
+
 } // namespace DistributedHardware
 } // namespace OHOS

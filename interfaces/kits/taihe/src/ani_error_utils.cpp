@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Copyright (c) 2025 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,6 +35,8 @@ const std::string ERR_MESSAGE_FROM_CLOUD_FAILED = "Get data from cloud failed.";
 const std::string ERR_MESSAGE_NEED_LOGIN = "A login account is required.";
 const std::string ERR_MESSAGE_SCAS_CHECK_FAILED = "The device name contains non-compliant content.";
 const std::string ERR_MESSAGE_INVALID_NETWORK_ID = "Invalid network ID.";
+const std::string ERR_MESSAGE_EMULATOR_MODE_NOT_SUPPORTED =
+    "Not supported in emulator-form builds; the operation is not executed.";
 
 void ThrowError(const char* message)
 {
@@ -97,52 +99,42 @@ ani_object CreateErrorForCall(ani_env* env, int32_t code, const std::string &err
 ani_object CreateBusinessError(int32_t errCode, bool isAsync)
 {
     ani_env *env = taihe::get_env();
-    ani_object error = nullptr;
     switch (errCode) {
         case ERR_DM_NO_PERMISSION:
-            error = CreateErrorForCall(env, ERR_NO_PERMISSION, ERR_MESSAGE_NO_PERMISSION, isAsync);
-            break;
+            return CreateErrorForCall(env, ERR_NO_PERMISSION, ERR_MESSAGE_NO_PERMISSION, isAsync);
         case ERR_DM_DISCOVERY_REPEATED:
-            error = CreateErrorForCall(env, DM_ERR_DISCOVERY_INVALID, ERR_MESSAGE_DISCOVERY_INVALID, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_DISCOVERY_INVALID, ERR_MESSAGE_DISCOVERY_INVALID, isAsync);
         case ERR_DM_PUBLISH_REPEATED:
-            error = CreateErrorForCall(env, DM_ERR_PUBLISH_INVALID, ERR_MESSAGE_PUBLISH_INVALID, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_PUBLISH_INVALID, ERR_MESSAGE_PUBLISH_INVALID, isAsync);
         case ERR_DM_AUTH_BUSINESS_BUSY:
-            error = CreateErrorForCall(env, DM_ERR_AUTHENTICATION_INVALID,
+            return CreateErrorForCall(env, DM_ERR_AUTHENTICATION_INVALID,
                 ERR_MESSAGE_AUTHENTICATION_INVALID, isAsync);
-            break;
         case ERR_DM_INPUT_PARA_INVALID:
         case ERR_DM_UNSUPPORTED_AUTH_TYPE:
         case ERR_DM_CALLBACK_REGISTER_FAILED:
-            error = CreateErrorForCall(env, ERR_INVALID_PARAMS, ERR_MESSAGE_INVALID_PARAMS, isAsync);
-            break;
+            return CreateErrorForCall(env, ERR_INVALID_PARAMS, ERR_MESSAGE_INVALID_PARAMS, isAsync);
         case ERR_DM_INIT_FAILED:
-            error = CreateErrorForCall(env, DM_ERR_OBTAIN_SERVICE, ERR_MESSAGE_OBTAIN_SERVICE, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_OBTAIN_SERVICE, ERR_MESSAGE_OBTAIN_SERVICE, isAsync);
         case ERR_DM_GET_OSTYPE_FAILED:
-            error = CreateErrorForCall(env, DM_ERR_INVALID_NETWORK_ID, ERR_MESSAGE_INVALID_NETWORK_ID, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_INVALID_NETWORK_ID, ERR_MESSAGE_INVALID_NETWORK_ID, isAsync);
         case ERR_NOT_SYSTEM_APP:
-            error = CreateErrorForCall(env, ERR_NOT_SYSTEM_APP, ERR_MESSAGE_NOT_SYSTEM_APP, isAsync);
-            break;
+            return CreateErrorForCall(env, ERR_NOT_SYSTEM_APP, ERR_MESSAGE_NOT_SYSTEM_APP, isAsync);
         case ERR_DM_HILINKSVC_RSP_PARSE_FAILD:
         case ERR_DM_HILINKSVC_REPLY_FAILED:
         case ERR_DM_HILINKSVC_ICON_URL_EMPTY:
         case ERR_DM_HILINKSVC_DISCONNECT:
-            error = CreateErrorForCall(env, DM_ERR_FROM_CLOUD_FAILED, ERR_MESSAGE_FROM_CLOUD_FAILED, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_FROM_CLOUD_FAILED, ERR_MESSAGE_FROM_CLOUD_FAILED, isAsync);
         case ERR_DM_WISE_NEED_LOGIN:
-            error = CreateErrorForCall(env, DM_ERR_NEED_LOGIN, ERR_MESSAGE_NEED_LOGIN, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_NEED_LOGIN, ERR_MESSAGE_NEED_LOGIN, isAsync);
         case ERR_DM_HILINKSVC_SCAS_CHECK_FAILED:
-            error = CreateErrorForCall(env, DM_ERR_SCAS_CHECK_FAILED, ERR_MESSAGE_SCAS_CHECK_FAILED, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_SCAS_CHECK_FAILED, ERR_MESSAGE_SCAS_CHECK_FAILED, isAsync);
+        case ERR_DM_EMULATOR_MODE_NOT_SUPPORT:
+            return CreateErrorForCall(env, DM_ERR_EMULATOR_MODE_NOT_SUPPORT,
+                ERR_MESSAGE_EMULATOR_MODE_NOT_SUPPORTED, isAsync);
         default:
-            error = CreateErrorForCall(env, DM_ERR_FAILED, ERR_MESSAGE_FAILED, isAsync);
-            break;
+            return CreateErrorForCall(env, DM_ERR_FAILED, ERR_MESSAGE_FAILED, isAsync);
     }
-    return error;
+    return nullptr;
 }
 
 bool AniPromiseCallback(ani_env* env, ani_resolver deferred, int32_t result, ani_ref resolveResult)

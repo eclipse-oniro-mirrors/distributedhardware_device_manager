@@ -55,6 +55,15 @@ public:
     DeviceManagerService() {}
 
     ~DeviceManagerService();
+
+    static constexpr bool IsEmulatorMode()
+    {
+#ifdef DM_EMULATOR_MODE
+        return true;
+#else
+        return false;
+#endif
+    }
     int32_t Init();
 
     int32_t InitSoftbusListener();
@@ -359,6 +368,10 @@ public:
     bool CheckIsDeviceOnline();
 private:
     int32_t ValidateUnBindTokenId(const std::string &pkgName, const std::string &udidHash);
+    int32_t CheckBindDeviceParams(const std::string &pkgName, const std::string &deviceId);
+    int32_t PrepareUnBindDevice(const std::string &pkgName, const std::string &udidHash,
+        std::string &realDeviceId);
+    int32_t CheckBindTargetParams(const std::string &pkgName);
     bool IsDMServiceImplReady();
     bool IsDM3rdDeviceCacheReady();
     bool IsDMImplSoLoaded();
