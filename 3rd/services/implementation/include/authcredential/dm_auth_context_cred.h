@@ -15,6 +15,7 @@
 
 #ifndef OHOS_DM_AUTH_CONTEXT_CRED_H
 #define OHOS_DM_AUTH_CONTEXT_CRED_H
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -91,6 +92,7 @@ struct DmAuthCredContext {
     int32_t connDelayCloseTime;
     std::string transmitData;
     ProcessInfo3rd processInfo;
+    std::atomic<bool> sessionKeyReceived{false};
 };
 }  // namespace DistributedHardware
 }  // namespace OHOS
