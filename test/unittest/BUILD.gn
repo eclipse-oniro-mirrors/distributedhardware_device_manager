@@ -120,6 +120,7 @@ group("unittest") {
     ":UTTest_mine_softbus_listener",
     ":UTTest_mini_tools_kit",
     ":UTTest_multiple_user_connector",
+    ":UTTest_caller_user_id",
     ":UTTest_dm_constraints_manager",
     ":UTTest_oh_device_manager",
     ":UTTest_permission_manager",
