@@ -163,6 +163,31 @@ void DmDialogManager::ConfigLocalInfo(const JsonObject &jsonObject)
     }
 }
 
+void DmDialogManager::ResetDialogAttr()
+{
+    bundleName_.clear();
+    abilityName_.clear();
+    deviceName_.clear();
+    appOperationStr_.clear();
+    customDescriptionStr_.clear();
+    deviceType_ = -1;
+    hostPkgLabel_.clear();
+    isProxyBind_ = false;
+    isServiceBind_ = false;
+    serviceUserData_.clear();
+    title_.clear();
+    userId_ = -1;
+}
+
+bool DmDialogManager::PrepareDisplayLocked(uint64_t generation)
+{
+    if (generation != uiGeneration_) {
+        return false;
+    }
+    ClearDisconnectedSession();
+    return true;
+}
+
 void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
 {
     const auto generation = uiGeneration_.load();
@@ -173,7 +198,7 @@ void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
     int32_t deviceType = -1;
     {
         std::lock_guard<ffrt::mutex> lock(mutex_);
-        if (generation != uiGeneration_) {
+        if (!PrepareDisplayLocked(generation)) {
             return;
         }
         JsonObject jsonObject(param);
@@ -217,7 +242,7 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
     int32_t deviceType = -1;
     {
         std::lock_guard<ffrt::mutex> lock(mutex_);
-        if (generation != uiGeneration_) {
+        if (!PrepareDisplayLocked(generation)) {
             return;
         }
         JsonObject jsonObject(param);
@@ -264,7 +289,7 @@ void DmDialogManager::ShowPinDialog(const std::string &param)
     const auto generation = uiGeneration_.load();
     ffrt::submit([this, generation, param]() {
         std::lock_guard lock(mutex_);
-        if (generation != uiGeneration_) {
+        if (!PrepareDisplayLocked(generation)) {
             return;
         }
         bundleName_ = DM_UI_BUNDLE_NAME;
@@ -279,7 +304,7 @@ void DmDialogManager::ShowInputDialog(const std::string &param)
 {
     const auto generation = uiGeneration_.load();
     std::lock_guard lock(mutex_);
-    if (generation != uiGeneration_) {
+    if (!PrepareDisplayLocked(generation)) {
         return;
     }
     targetDeviceName_ = param;
@@ -291,12 +316,8 @@ void DmDialogManager::ShowInputDialog(const std::string &param)
 void DmDialogManager::CloseDialog()
 {
     std::lock_guard lock(mutex_);
-    if (session_ == nullptr) {
-        return;
-    }
-    if (session_->connection->state == DialogAbilityConnection::State::DISCONNECTED) {
-        session_.reset();
-    } else {
+    ClearDisconnectedSession();
+    if (session_) {
         ClosePresentation(*session_);
     }
 }
@@ -310,6 +331,7 @@ void DmDialogManager::Finish()
 void DmDialogManager::ReleaseModule()
 {
     DisconnectSession();
+    ResetDialogAttr();
     module_.reset();
     // Requests submitted before this release must not reopen the UI module.
     ++uiGeneration_;
@@ -340,6 +362,14 @@ void DmDialogManager::OnConnected(const sptr<DialogAbilityConnection> &connectio
     session_->remote = remote;
     if (session_->hasPresentation) {
         ShowWindow();
+    }
+}
+
+void DmDialogManager::OnDisconnected(const sptr<DialogAbilityConnection> &connection)
+{
+    std::lock_guard lock(mutex_);
+    if (session_ && session_->connection == connection) {
+        ClearDisconnectedSession();
     }
 }
 
@@ -398,7 +428,6 @@ int32_t DmDialogManager::SendDialogRequest(const DialogSession &session, uint32_
         param["appOperationStr"] = appOperationStr_;
         param["customDescriptionStr"] = customDescriptionStr_;
         param["deviceType"] = deviceType_;
-        param["serviceType"] = serviceType_;
         param[TAG_TARGET_DEVICE_NAME] = targetDeviceName_;
         param[DmUiConstants::TAG_HOST_PKGLABEL] = hostPkgLabel_;
         param["disableUpGesture"] = 1;
@@ -420,6 +449,7 @@ void DmDialogManager::ShowWindow()
     if (result != ERR_OK) {
         LOGE("UI show failed result=%{public}d", result);
         DisconnectSession();
+        ResetDialogAttr();
     }
 }
 
@@ -435,6 +465,14 @@ void DmDialogManager::ClosePresentation(DialogSession &session)
     int32_t result = SendDialogRequest(session, CLOSE_DIALOG);
     if (result != ERR_OK) {
         LOGW("UI close failed result=%{public}d", result);
+    }
+}
+
+void DmDialogManager::ClearDisconnectedSession()
+{
+    if (session_ && session_->connection->state == DialogAbilityConnection::State::DISCONNECTED) {
+        session_.reset();
+        ResetDialogAttr();
     }
 }
 
@@ -472,6 +510,7 @@ void DmDialogManager::DialogAbilityConnection::OnAbilityDisconnectDone(const App
 {
     state = State::DISCONNECTED;
     TakePendingModule();
+    ffrt::submit([connection = sptr<DialogAbilityConnection>(this)]() { GetInstance().OnDisconnected(connection); });
 }
 
 } // namespace OHOS::DistributedHardware

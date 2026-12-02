@@ -51,12 +51,16 @@ private:
     DmDialogManager();
     ~DmDialogManager();
     void ConfigLocalInfo(const JsonObject &jsonObject);
+    void ResetDialogAttr();
+    bool PrepareDisplayLocked(uint64_t generation);
     void DisplayLocked();
     void OnConnected(const sptr<DialogAbilityConnection> &connection, const sptr<IRemoteObject> &remote,
         int32_t result);
+    void OnDisconnected(const sptr<DialogAbilityConnection> &connection);
     int32_t SendDialogRequest(const DialogSession &session, uint32_t command) const;
     void ShowWindow();
     void ClosePresentation(DialogSession &session);
+    void ClearDisconnectedSession();
     void DisconnectSession();
     void ReleaseModule();
 
@@ -71,7 +75,6 @@ private:
     std::string appOperationStr_;
     std::string customDescriptionStr_;
     std::string pinCode_;
-    std::string serviceType_;
     std::string hostPkgLabel_;
     int32_t deviceType_ = -1;
     bool isProxyBind_ = false;

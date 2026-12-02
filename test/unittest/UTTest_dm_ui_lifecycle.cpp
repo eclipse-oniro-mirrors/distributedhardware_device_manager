@@ -25,6 +25,7 @@
 #include "ability_connect_callback_interface.h"
 #include "dm_dialog_manager.h"
 #include "dm_ui_api.h"
+#include "ffrt.h"
 #include "ipc_object_stub.h"
 #include "json_object.h"
 #include "string_ex.h"
@@ -37,6 +38,7 @@ using namespace std::chrono_literals;
 constexpr int32_t UI_ERROR = -1;
 constexpr int32_t TARGET_TERMINATED = -1;
 constexpr int32_t DEFAULT_USER_ID = -1;
+constexpr int32_t DEFAULT_DEVICE_TYPE = -1;
 constexpr int32_t SERVICE_USER_ID = 101;
 constexpr uint32_t SHOW_DIALOG = 1;
 constexpr uint32_t CLOSE_DIALOG = 3;
@@ -51,7 +53,8 @@ constexpr char CONFIRM_PARAMS[] =
     R"({"REQUESTER":"peer","LOCALDEVICETYPE":14,"APPOPERATION":"read","hostPkgLabel":"Example",)"
     R"("isProxyBind":true,"appUserData":"app","title":"confirmation"})";
 constexpr char SERVICE_PARAMS[] =
-    R"({"REQUESTER":"peer","userId":101,"isServiceBind":true,"serviceUserData":"service"})";
+    R"({"REQUESTER":"peer","userId":101,"isServiceBind":true,"serviceUserData":"service",)"
+    R"("isProxyBind":true,"title":"service confirmation"})";
 
 std::atomic<int> g_attempts{0};
 std::atomic<int> g_opens{0};
@@ -65,6 +68,7 @@ std::atomic<bool> g_missingDisconnect{false};
 std::atomic<bool> g_failConnect{false};
 std::atomic<bool> g_failDisconnect{false};
 std::atomic<bool> g_holdDisconnect{false};
+std::atomic<bool> g_reportDisconnect{false};
 std::mutex g_connectionsMutex;
 std::vector<sptr<AAFwk::IAbilityConnection>> g_connections;
 std::thread::id g_connectThread;
@@ -96,7 +100,13 @@ int32_t Disconnect(const void *value)
         return UI_ERROR;
     }
     const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(value);
-    return callback != nullptr ? ERR_OK : UI_ERROR;
+    if (callback == nullptr) {
+        return UI_ERROR;
+    }
+    if (g_reportDisconnect) {
+        callback->OnAbilityDisconnectDone(AppExecFwk::ElementName(), ERR_OK);
+    }
+    return ERR_OK;
 }
 
 const DmUiApi *GetTestApi()
@@ -207,6 +217,7 @@ public:
         g_failConnect = false;
         g_failDisconnect = false;
         g_holdDisconnect = false;
+        g_reportDisconnect = false;
         peer_ = new DialogRemote;
         ASSERT_NE(peer_, nullptr);
     }
@@ -293,6 +304,7 @@ HWTEST_F(DmUiLifecycle, FourDialogsReuseConnectionAndModule001, TestSize.Level1)
     EXPECT_EQ(confirmation["appUserData"].Get<std::string>(), "app");
     EXPECT_EQ(confirmation["title"].Get<std::string>(), "confirmation");
     EXPECT_TRUE(confirmation["isProxyBind"].Get<bool>());
+    EXPECT_FALSE(confirmation.Contains("serviceType"));
 
     dialogs_.CloseDialog();
     ASSERT_TRUE(WaitUntil([&] { return peer_->closes == 1; }));
@@ -313,7 +325,7 @@ HWTEST_F(DmUiLifecycle, FourDialogsReuseConnectionAndModule001, TestSize.Level1)
     EXPECT_EQ(peer_->closes, 2);
 }
 
-HWTEST_F(DmUiLifecycle, DialogPayloadKeepsUserAcrossFinish001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, DialogPayloadKeepsUserUntilFinish001, TestSize.Level1)
 {
     dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
     ASSERT_EQ(ConnectionCount(), 1);
@@ -331,11 +343,16 @@ HWTEST_F(DmUiLifecycle, DialogPayloadKeepsUserAcrossFinish001, TestSize.Level1)
     EXPECT_EQ(ConnectionCount(), 1);
     dialogs_.Finish();
 
-    dialogs_.ShowConfirmDialog(R"({"userId":-1})");
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
     ASSERT_EQ(ConnectionCount(), 2);
-    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EXPECT_EQ(g_connectUserId, DEFAULT_USER_ID);
     EmitConnected(1);
     ExpectDisplay(3, "ConfirmUIExtAbility");
+    JsonObject confirmation(peer_->Payload());
+    EXPECT_FALSE(confirmation["isServiceBind"].Get<bool>());
+    EXPECT_FALSE(confirmation["isProxyBind"].Get<bool>());
+    EXPECT_EQ(confirmation["serviceUserData"].Get<std::string>(), "");
+    EXPECT_EQ(confirmation["title"].Get<std::string>(), "");
 }
 
 HWTEST_F(DmUiLifecycle, PendingConnectionKeepsBaseDialogFields001, TestSize.Level1)
@@ -445,6 +462,7 @@ HWTEST_F(DmUiLifecycle, FinishWaitsForDisconnectBeforeUnloading001, TestSize.Lev
     ExpectDisplay(1, "ConfirmUIExtAbility");
 
     g_holdDisconnect = true;
+    g_reportDisconnect = true;
     std::thread finish([this] { dialogs_.Finish(); });
     EXPECT_TRUE(WaitUntil([] { return g_disconnectCalls == 1; }));
     EXPECT_EQ(g_closes, 0);
@@ -513,19 +531,54 @@ HWTEST_F(DmUiLifecycle, IncompleteApiIsClosedAndCanRetry001, TestSize.Level1)
 
 HWTEST_F(DmUiLifecycle, TargetTerminationAllowsNextConnection001, TestSize.Level1)
 {
-    dialogs_.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
     EmitConnected(0);
-    ExpectDisplay(1, "PincodeUIExtAbility");
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EXPECT_TRUE(JsonObject(peer_->Payload())["isServiceBind"].Get<bool>());
     auto connection = GetConnection(0);
     ASSERT_NE(connection, nullptr);
     connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), TARGET_TERMINATED);
     dialogs_.ShowInputDialog(INPUT_PARAMS);
     ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 2; }));
+    EXPECT_EQ(g_connectUserId, DEFAULT_USER_ID);
     EmitConnected(1);
     ExpectDisplay(2, "InputUIExtAbility");
+    JsonObject input(peer_->Payload());
+    EXPECT_EQ(input["deviceName"].Get<std::string>(), "");
+    EXPECT_EQ(input["deviceType"].Get<int32_t>(), DEFAULT_DEVICE_TYPE);
+    EXPECT_FALSE(input["isServiceBind"].Get<bool>());
+    EXPECT_FALSE(input["isProxyBind"].Get<bool>());
+    EXPECT_EQ(input["serviceUserData"].Get<std::string>(), "");
+    EXPECT_EQ(input["title"].Get<std::string>(), "");
     dialogs_.Finish();
     ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    EXPECT_EQ(g_opens, 1);
+}
+
+HWTEST_F(DmUiLifecycle, LateDisconnectKeepsReplacementDialog001, TestSize.Level1)
+{
+    dialogs_.ShowConfirmDialog(CONFIRM_PARAMS);
+    auto previous = GetConnection(0);
+    ASSERT_NE(previous, nullptr);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2);
+    previous->OnAbilityDisconnectDone(AppExecFwk::ElementName(), ERR_OK);
+    ffrt::wait();
+    EmitConnected(1);
+    ExpectDisplay(2, "ConfirmUIExtAbility");
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ExpectDisplay(3, "InputUIExtAbility");
+    JsonObject input(peer_->Payload());
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EXPECT_EQ(input["serviceUserData"].Get<std::string>(), "service");
+    EXPECT_TRUE(input["isServiceBind"].Get<bool>());
+    EXPECT_EQ(ConnectionCount(), 2);
     EXPECT_EQ(g_opens, 1);
 }
 
