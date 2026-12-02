@@ -138,6 +138,12 @@ group("unittest") {
     ":UTTest_dm_auth_message_processor_cred",
     ":UTTest_dm_auth_state_cred",
     ":UTTest_dm_auth_state_machine_cred",
+    ":UTTest_dm_auth_manager_base_3rd",
+    ":UTTest_hichain_auth_connector_3rd",
+    ":UTTest_crypto_mgr_3rd",
+    ":UTTest_softbus_dependency_3rd",
+    ":UTTest_deviceprofile_connector_3rd",
+    ":UTTest_auth_cred_states",
     ":UTTest_auth_pincode_manager",
     ":UTTest_auth_pincode_message_processor",
     ":UTTest_auth_pincode_state",
@@ -5332,6 +5338,175 @@ ohos_unittest("UTTest_dm_auth_state_machine_cred") {
 }
 
 ## UnitTest UTTest_dm_auth_state_machine_cred }}}
+
+## UnitTest UTTest_dm_auth_manager_base_3rd {{{
+ohos_unittest("UTTest_dm_auth_manager_base_3rd") {
+  module_out_path = module_out_path
+
+  sources = [ "${devicemanager_path}/test/unittest/UTTest_dm_auth_manager_base_3rd.cpp" ]
+
+  deps = [
+    ":device_manager_3rd_test_common",
+    "${serviceimpl_3rd_path}:devicemanagerserviceimpl3rd",
+    "${service_3rd_path}:devicemanager3rdservicetest",
+    "${utils_3rd_path}:devicemanager3rdutils",
+    "${interfaces_3rd_path}:devicemanager3rdsdk",
+  ]
+
+  external_deps = [
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+  ]
+}
+
+## UnitTest UTTest_dm_auth_manager_base_3rd }}}
+
+## UnitTest UTTest_hichain_auth_connector_3rd {{{
+ohos_unittest("UTTest_hichain_auth_connector_3rd") {
+  module_out_path = module_out_path
+
+  sources = [ "${devicemanager_path}/test/unittest/UTTest_hichain_auth_connector_3rd.cpp" ]
+
+  deps = [
+    ":device_manager_3rd_test_common",
+    "${serviceimpl_3rd_path}:devicemanagerserviceimpl3rd",
+    "${service_3rd_path}:devicemanager3rdservicetest",
+    "${utils_3rd_path}:devicemanager3rdutils",
+    "${interfaces_3rd_path}:devicemanager3rdsdk",
+  ]
+
+  external_deps = [
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+  ]
+}
+
+## UnitTest UTTest_hichain_auth_connector_3rd }}}
+
+## UnitTest UTTest_crypto_mgr_3rd {{{
+ohos_unittest("UTTest_crypto_mgr_3rd") {
+  module_out_path = module_out_path
+
+  sources = [ "${devicemanager_path}/test/unittest/UTTest_crypto_mgr_3rd.cpp" ]
+
+  deps = [
+    ":device_manager_3rd_test_common",
+    "${serviceimpl_3rd_path}:devicemanagerserviceimpl3rd",
+    "${service_3rd_path}:devicemanager3rdservicetest",
+    "${utils_3rd_path}:devicemanager3rdutils",
+    "${interfaces_3rd_path}:devicemanager3rdsdk",
+  ]
+
+  external_deps = [
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+  ]
+}
+
+## UnitTest UTTest_crypto_mgr_3rd }}}
+
+## UnitTest UTTest_softbus_dependency_3rd {{{
+ohos_unittest("UTTest_softbus_dependency_3rd") {
+  module_out_path = module_out_path
+
+  sources = [ "${devicemanager_path}/test/unittest/UTTest_softbus_dependency_3rd.cpp" ]
+
+  deps = [
+    ":device_manager_3rd_test_common",
+    "${serviceimpl_3rd_path}:devicemanagerserviceimpl3rd",
+    "${service_3rd_path}:devicemanager3rdservicetest",
+    "${utils_3rd_path}:devicemanager3rdutils",
+    "${interfaces_3rd_path}:devicemanager3rdsdk",
+  ]
+
+  external_deps = [
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+  ]
+}
+
+## UnitTest UTTest_softbus_dependency_3rd }}}
+
+## UnitTest UTTest_deviceprofile_connector_3rd {{{
+ohos_unittest("UTTest_deviceprofile_connector_3rd") {
+  module_out_path = module_out_path
+
+  sources = [ "${devicemanager_path}/test/unittest/UTTest_deviceprofile_connector_3rd.cpp" ]
+
+  deps = [
+    ":device_manager_3rd_test_common",
+    "${serviceimpl_3rd_path}:devicemanagerserviceimpl3rd",
+    "${service_3rd_path}:devicemanager3rdservicetest",
+    "${utils_3rd_path}:devicemanager3rdutils",
+    "${interfaces_3rd_path}:devicemanager3rdsdk",
+  ]
+
+  external_deps = [
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "init:libbegetutil",
+    "ipc:ipc_core",
+  ]
+}
+
+## UnitTest UTTest_deviceprofile_connector_3rd }}}
+
+## UnitTest UTTest_auth_cred_states {{{
+ohos_unittest("UTTest_auth_cred_states") {
+  module_out_path = module_out_path
+
+  sources = [ "${devicemanager_path}/test/unittest/UTTest_auth_cred_states.cpp" ]
+
+  deps = [
+    ":device_manager_3rd_test_common",
+    "${serviceimpl_3rd_path}:devicemanagerserviceimpl3rd",
+    "${service_3rd_path}:devicemanager3rdservicetest",
+    "${utils_3rd_path}:devicemanager3rdutils",
+    "${interfaces_3rd_path}:devicemanager3rdsdk",
+  ]
+
+  external_deps = [
+    "device_auth:deviceauth_sdk",
+    "device_info_manager:distributed_device_profile_common",
+    "device_info_manager:distributed_device_profile_sdk",
+    "dsoftbus:softbus_client",
+    "ffrt:libffrt",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+  ]
+}
+
+## UnitTest UTTest_auth_cred_states }}}
 
 ## UnitTest UTTest_auth_pincode_manager {{{
 ohos_unittest("UTTest_auth_pincode_manager") {
