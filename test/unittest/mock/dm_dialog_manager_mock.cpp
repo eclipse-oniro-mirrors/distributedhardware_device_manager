@@ -14,64 +14,32 @@
  */
 
 #include "dm_dialog_manager_mock.h"
-#include "dm_dialog_client.h"
-#include "dm_ui_api.h"
 
 namespace OHOS {
 namespace DistributedHardware {
 
-void DmDialogClient::ShowConfirmDialog(const std::string &param)
+void DmDialogManager::ShowConfirmDialog(const std::string &param)
 {
-    ASSERT_NE(DmDialogManagerMock::dmDialogManagerMock, nullptr);
-    DmDialogManagerMock::dmDialogManagerMock->ShowConfirmDialog(param);
-}
-
-void DmDialogClient::ShowPinDialog(const std::string &param)
-{
-    ASSERT_NE(DmDialogManagerMock::dmDialogManagerMock, nullptr);
-    DmDialogManagerMock::dmDialogManagerMock->ShowPinDialog(param);
-}
-
-void DmDialogClient::ShowInputDialog(const std::string &param)
-{
-    ASSERT_NE(DmDialogManagerMock::dmDialogManagerMock, nullptr);
-    DmDialogManagerMock::dmDialogManagerMock->ShowInputDialog(param);
-}
-void DmDialogClient::ShowServiceBindConfirmDialog(const std::string &param)
-{
-    if (DmDialogManagerMock::dmDialogManagerMock != nullptr) {
-        DmDialogManagerMock::dmDialogManagerMock->ShowServiceBindConfirmDialog(param);
+    const auto &mock = DmDialogManagerMock::dmDialogManagerMock;
+    if (mock != nullptr) {
+        mock->ShowConfirmDialog(param);
     }
 }
 
-void DmDialogClient::CloseDialog()
+void DmDialogManager::ShowPinDialog(const std::string &param)
 {
-    if (DmDialogManagerMock::dmDialogManagerMock != nullptr) {
-        DmDialogManagerMock::dmDialogManagerMock->CloseDialog();
+    const auto &mock = DmDialogManagerMock::dmDialogManagerMock;
+    if (mock != nullptr) {
+        mock->ShowPinDialog(param);
     }
 }
 
-void DmDialogClient::ReleaseConfirmSession()
+void DmDialogManager::ShowInputDialog(const std::string &param)
 {
-    if (DmDialogManagerMock::dmDialogManagerMock != nullptr) {
-        DmDialogManagerMock::dmDialogManagerMock->ReleaseConfirmSession();
+    const auto &mock = DmDialogManagerMock::dmDialogManagerMock;
+    if (mock != nullptr) {
+        mock->ShowInputDialog(param);
     }
-}
-
-void DmDialogClient::ReleaseSession(uint32_t operation)
-{
-    if (DmDialogManagerMock::dmDialogManagerMock != nullptr) {
-        DmDialogManagerMock::dmDialogManagerMock->ReleaseSession(operation);
-    }
-}
-
-int32_t InvokeDmUi(uint32_t operation, const char *data, size_t size)
-{
-    if (operation > DM_UI_CLOSE || (data == nullptr && size != 0)) {
-        return -1;
-    }
-    // Fully isolate the loader entry for the supported dialog operations.
-    return 0;
 }
 } // namespace DistributedHardware
 } // namespace OHOS

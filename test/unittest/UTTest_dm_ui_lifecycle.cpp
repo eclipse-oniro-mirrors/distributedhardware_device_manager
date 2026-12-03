@@ -12,964 +12,589 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 #include <atomic>
-#include <condition_variable>
 #include <chrono>
 #include <cstring>
-#include <cstdlib>
 #include <mutex>
-#include <set>
 #include <thread>
 #include <vector>
+
 #include <gtest/gtest.h>
+
 #include "ability_connect_callback_interface.h"
-#include "dm_dialog_client.h"
+#include "dm_dialog_manager.h"
 #include "dm_ui_api.h"
 #include "ffrt.h"
+#include "ipc_object_stub.h"
+#include "json_object.h"
+#include "string_ex.h"
 
 namespace OHOS::DistributedHardware {
-bool ResetUiStateForTest();
-}
-
-using namespace testing::ext;
-using namespace OHOS;
-using namespace OHOS::DistributedHardware;
 namespace {
-struct Context {
-    DmUiSessionHost host;
-    sptr<AAFwk::IAbilityConnection> connection;
-};
-constexpr uint64_t CLOSE_TIMEOUT_US = 5000000;
-constexpr int32_t DISCONNECT_ERROR = -2;
-constexpr size_t MAX_DEFERRED_REQUESTS = 16;
-constexpr int RELOAD_CYCLES = 5;
-constexpr int TWO_SESSIONS = 2;
-constexpr int THREE_SESSIONS = 3;
-constexpr int SHOW_AND_CLOSE_CALLS = 2;
-constexpr int REPLAY_AND_NEXT_SHOW_CALLS = 3;
-constexpr char EMPTY_JSON[] = "{}";
-constexpr size_t EMPTY_JSON_SIZE = sizeof(EMPTY_JSON) - 1;
-constexpr char TEST_PIN[] = "123456";
-constexpr size_t TEST_PIN_SIZE = sizeof(TEST_PIN) - 1;
-constexpr char TEST_PAYLOAD[] = "synthetic";
-constexpr size_t TEST_PAYLOAD_SIZE = sizeof(TEST_PAYLOAD) - 1;
-std::atomic<int> g_opens{ 0 };
-std::atomic<int> g_closes{ 0 };
-std::atomic<int> g_destroys{ 0 };
-std::atomic<int> g_calls{ 0 };
-std::atomic<int> g_events{ 0 };
-std::atomic<int> g_inside{ 0 };
-bool g_failOpen = false;
-bool g_failApi = false;
-bool g_deferClose = false;
-bool g_failResidentApi = false;
-bool g_failCreate = false;
-int32_t g_closeResult = 0;
-int32_t g_disconnectResult = 0;
-uint32_t g_sessionFlags = DM_UI_CAN_UNLOAD_DIALOG;
-uint32_t g_sessionVersion = DM_UI_SESSION_API_VERSION;
-bool g_failSessionSymbol = false;
-std::atomic<int> g_workCalls{ 0 };
-std::atomic<int> g_residentCalls{ 0 };
-std::atomic<uint32_t> g_lastResidentOperation{ DM_UI_CONFIRM };
-std::atomic<bool> g_closeOnResidentShow{ false };
-std::mutex g_taskMutex;
-std::vector<ffrt_function_header_t *> g_timers;
-std::vector<ffrt_function_header_t *> g_workQueue;
-std::set<Context *> g_contexts;
-std::mutex g_gate;
-std::condition_variable g_changed;
-bool g_blockShow = false;
-bool g_blockCallback = false;
-std::atomic<uint32_t> g_lastOperation{ DM_UI_CLOSE };
-bool g_entered = false;
-bool g_proceed = false;
-bool g_blockWork = false;
-bool g_workEntered = false;
-bool g_workProceed = false;
+using testing::ext::TestSize;
+using namespace std::chrono_literals;
+
+constexpr int32_t UI_ERROR = -1;
+constexpr int32_t TARGET_TERMINATED = -1;
+constexpr int32_t DEFAULT_USER_ID = -1;
+constexpr int32_t DEFAULT_DEVICE_TYPE = -1;
+constexpr int32_t SERVICE_USER_ID = 101;
+constexpr uint32_t SHOW_DIALOG = 1;
+constexpr uint32_t CLOSE_DIALOG = 3;
+constexpr int32_t PARCEL_PAIRS = 3;
+constexpr char UI_SO[] = "libdm_ui.z.so";
+constexpr char EMPTY_PARAMS[] = "{}";
+constexpr char PIN_PARAMS[] = "123456";
+constexpr char INPUT_PARAMS[] = "peer";
+constexpr int32_t DEVICE_TYPE = 14;
+constexpr int32_t UPPER_WINDOW_LEVEL = 2;
+constexpr char CONFIRM_PARAMS[] =
+    R"({"REQUESTER":"peer","LOCALDEVICETYPE":14,"APPOPERATION":"read","hostPkgLabel":"Example",)"
+    R"("isProxyBind":true,"appUserData":"app","title":"confirmation"})";
+constexpr char SERVICE_PARAMS[] =
+    R"({"REQUESTER":"peer","userId":101,"isServiceBind":true,"serviceUserData":"service",)"
+    R"("isProxyBind":true,"title":"service confirmation"})";
+
+std::atomic<int> g_attempts{0};
+std::atomic<int> g_opens{0};
+std::atomic<int> g_closes{0};
+std::atomic<int> g_connectCalls{0};
+std::atomic<int> g_disconnectCalls{0};
+std::atomic<int32_t> g_connectUserId{DEFAULT_USER_ID};
+std::atomic<bool> g_failLoad{false};
+std::atomic<bool> g_missingSymbol{false};
+std::atomic<bool> g_missingDisconnect{false};
+std::atomic<bool> g_failConnect{false};
+std::atomic<bool> g_failDisconnect{false};
+std::atomic<bool> g_holdDisconnect{false};
+std::atomic<bool> g_reportDisconnect{false};
+std::mutex g_connectionsMutex;
 std::vector<sptr<AAFwk::IAbilityConnection>> g_connections;
+std::thread::id g_connectThread;
 
-void *Create(const DmUiSessionHost *host, void *connection)
+int32_t Connect(const void *value, int32_t userId)
 {
-    if (host == nullptr || connection == nullptr) {
-        ADD_FAILURE() << "Missing module creation arguments";
-        return nullptr;
+    ++g_connectCalls;
+    if (g_failConnect || value == nullptr) {
+        return UI_ERROR;
     }
-    EXPECT_EQ(host->size, sizeof(DmUiSessionHost));
-    EXPECT_NE(host->submit, nullptr);
-    g_connections.emplace_back(static_cast<AAFwk::IAbilityConnection *>(connection));
-    if (g_failCreate) {
-        return nullptr;
+    const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(value);
+    if (callback == nullptr) {
+        return UI_ERROR;
     }
-    auto context = new Context{ *host, g_connections.back() };
-    g_contexts.insert(context);
-    return context;
-}
-void RunConnectionWork(void *)
-{
-    ++g_inside;
-    ++g_workCalls;
-    {
-        std::unique_lock<std::mutex> lock(g_gate);
-        if (g_blockWork) {
-            g_workEntered = true;
-            g_changed.notify_all();
-            g_changed.wait(lock, [] { return g_workProceed; });
-        }
-    }
-    --g_inside;
+    std::lock_guard lock(g_connectionsMutex);
+    g_connections.push_back(callback);
+    g_connectUserId = userId;
+    g_connectThread = std::this_thread::get_id();
+    return ERR_OK;
 }
 
-int32_t Invoke(void *value, uint32_t operation, const char *, size_t)
+int32_t Disconnect(const void *value)
 {
-    if (value == nullptr) {
-        ADD_FAILURE() << "Missing session context";
-        return -1;
+    ++g_disconnectCalls;
+    while (g_holdDisconnect) {
+        std::this_thread::sleep_for(1ms);
     }
-    ++g_inside;
-    ++g_calls;
-    if (operation == DM_UI_CONFIRM) {
-        std::unique_lock<std::mutex> lock(g_gate);
-        if (g_blockShow) {
-            g_entered = true;
-            g_changed.notify_all();
-            g_changed.wait(lock, [] { return g_proceed; });
-        }
+    if (g_failDisconnect || value == nullptr) {
+        return UI_ERROR;
     }
-    if (operation != DM_UI_CLOSE) {
-        g_lastOperation = operation;
+    const auto &callback = *static_cast<const sptr<AAFwk::IAbilityConnection> *>(value);
+    if (callback == nullptr) {
+        return UI_ERROR;
     }
-    if (operation == DM_UI_PIN) {
-        auto context = static_cast<Context *>(value);
-        if (context->host.submit == nullptr) {
-            ADD_FAILURE() << "Missing task dispatcher";
-            --g_inside;
-            return -1;
-        }
-        EXPECT_EQ(context->host.submit(context->host.generation, RunConnectionWork, value), 0);
+    if (g_reportDisconnect) {
+        callback->OnAbilityDisconnectDone(AppExecFwk::ElementName(), ERR_OK);
     }
-    if (operation == DM_UI_CLOSE && !g_deferClose && g_closeResult == 0) {
-        auto context = static_cast<Context *>(value);
-        if (context->connection == nullptr) {
-            ADD_FAILURE() << "Missing callback bridge";
-            --g_inside;
-            return -1;
-        }
-        context->connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), g_disconnectResult);
-    }
-    --g_inside;
-    return operation == DM_UI_CLOSE ? g_closeResult : 0;
+    return ERR_OK;
 }
-void Connected(void *, void *, int32_t)
+
+const DmUiApi *GetTestApi()
 {
-    ++g_events;
-    ++g_inside;
+    static const DmUiApi api{Connect, Disconnect};
+    static const DmUiApi incompleteApi{Connect, nullptr};
+    return g_missingDisconnect ? &incompleteApi : &api;
+}
+
+template <typename Condition> bool WaitUntil(Condition condition, std::chrono::milliseconds timeout = 2500ms)
+{
+    const auto end = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < end && !condition()) {
+        std::this_thread::sleep_for(5ms);
+    }
+    return condition();
+}
+
+size_t ConnectionCount()
+{
+    std::lock_guard lock(g_connectionsMutex);
+    return g_connections.size();
+}
+
+std::thread::id GetConnectThread()
+{
+    std::lock_guard lock(g_connectionsMutex);
+    return g_connectThread;
+}
+
+sptr<AAFwk::IAbilityConnection> GetConnection(size_t index)
+{
+    std::lock_guard lock(g_connectionsMutex);
+    return index < g_connections.size() ? g_connections[index] : nullptr;
+}
+
+class DialogRemote final : public IPCObjectStub {
+public:
+    int SendRequest(uint32_t code, MessageParcel &data, MessageParcel &, MessageOption &) override
     {
-        std::unique_lock<std::mutex> lock(g_gate);
-        if (g_blockCallback) {
-            g_entered = true;
-            g_changed.notify_all();
-            g_changed.wait(lock, [] { return g_proceed; });
+        if (code == CLOSE_DIALOG) {
+            std::lock_guard lock(mutex_);
+            closeThread_ = std::this_thread::get_id();
+            ++closes;
+            return ERR_OK;
         }
+        if (code != SHOW_DIALOG) {
+            ADD_FAILURE() << "Unexpected dialog command";
+            return UI_ERROR;
+        }
+        EXPECT_EQ(data.ReadInt32(), PARCEL_PAIRS);
+        EXPECT_EQ(data.ReadString16(), u"bundleName");
+        EXPECT_EQ(data.ReadString16(), u"com.ohos.devicemanagerui");
+        EXPECT_EQ(data.ReadString16(), u"abilityName");
+        auto ability = Str16ToStr8(data.ReadString16());
+        EXPECT_EQ(data.ReadString16(), u"parameters");
+        {
+            std::lock_guard lock(mutex_);
+            ability_ = std::move(ability);
+            payload_ = Str16ToStr8(data.ReadString16());
+            EXPECT_FALSE(payload_.empty());
+        }
+        ++shows;
+        return ERR_OK;
     }
-    --g_inside;
-}
-void Disconnected(void *value, int32_t result)
-{
-    ++g_events;
-    auto context = static_cast<Context *>(value);
-    ASSERT_NE(context, nullptr);
-    ASSERT_NE(context->host.retire, nullptr);
-    if (result == 0 || result == DM_UI_TARGET_TERMINATED) {
-        context->host.retire(context->host.generation);
-    }
-}
-void Destroy(void *context)
-{
-    EXPECT_EQ(g_inside.load(), 0);
-    ++g_destroys;
-    ASSERT_NE(context, nullptr);
-    ASSERT_EQ(g_contexts.erase(static_cast<Context *>(context)), 1U);
-    delete static_cast<Context *>(context);
-}
-DmUiSessionApi g_api{ DM_UI_SESSION_API_VERSION,
-    sizeof(DmUiSessionApi),
-    DM_UI_CAN_UNLOAD_DIALOG,
-    Create,
-    Invoke,
-    Connected,
-    Disconnected,
-    Destroy };
-const DmUiSessionApi *GetApi()
-{
-    g_api.flags = g_sessionFlags;
-    g_api.version = g_sessionVersion;
-    return g_failApi ? nullptr : &g_api;
-}
-int32_t ResidentInvoke(uint32_t operation, const char *, size_t)
-{
-    EXPECT_EQ(g_inside.load(), 0);
-    ++g_residentCalls;
-    g_lastResidentOperation.store(operation);
-    if (operation == DM_UI_CONFIRM && g_closeOnResidentShow.exchange(false)) {
-        EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    }
-    return 0;
-}
-const DmUiApi g_residentApi{ DM_UI_API_VERSION, sizeof(DmUiApi), ResidentInvoke };
-const DmUiApi *GetResidentApi()
-{
-    return g_failResidentApi ? nullptr : &g_residentApi;
-}
-void RunTasks(std::vector<ffrt_function_header_t *> &queue, bool execute)
-{
-    std::vector<ffrt_function_header_t *> tasks;
+
+    std::string AbilityName()
     {
-        std::lock_guard<std::mutex> lock(g_taskMutex);
-        tasks.swap(queue);
+        std::lock_guard lock(mutex_);
+        return ability_;
     }
-    for (auto task : tasks) {
-        ASSERT_NE(task, nullptr);
-        ASSERT_NE(task->exec, nullptr);
-        ASSERT_NE(task->destroy, nullptr);
-        if (execute) {
-            task->exec(task);
-        }
-        task->destroy(task);
-        std::free(task);
+
+    std::thread::id CloseThread()
+    {
+        std::lock_guard lock(mutex_);
+        return closeThread_;
     }
-}
-void RunTimers(bool execute = true)
-{
-    RunTasks(g_timers, execute);
-}
-void RunWork()
-{
-    RunTasks(g_workQueue, true);
-}
+
+    std::string Payload()
+    {
+        std::lock_guard lock(mutex_);
+        return payload_;
+    }
+
+    std::atomic<int> shows{0};
+    std::atomic<int> closes{0};
+
+private:
+    std::mutex mutex_;
+    std::string ability_;
+    std::string payload_;
+    std::thread::id closeThread_;
+};
+
 class DmUiLifecycle : public testing::Test {
 public:
     void SetUp() override
     {
-        ASSERT_TRUE(ResetUiStateForTest());
-        g_opens = g_closes = g_destroys = g_calls = g_events = g_inside = g_residentCalls = 0;
-        g_failOpen = g_failApi = g_failResidentApi = g_failCreate = g_deferClose = false;
-        g_closeResult = g_disconnectResult = 0;
-        g_closeOnResidentShow = false;
-        g_sessionFlags = DM_UI_CAN_UNLOAD_DIALOG;
-        g_sessionVersion = DM_UI_SESSION_API_VERSION;
-        g_failSessionSymbol = false;
-        g_workCalls = 0;
-        g_blockWork = g_workEntered = g_workProceed = false;
-        g_blockShow = g_blockCallback = g_entered = g_proceed = false;
-        g_lastOperation = DM_UI_CLOSE;
+        g_attempts = 0;
+        g_opens = 0;
+        g_closes = 0;
+        g_connectCalls = 0;
+        g_disconnectCalls = 0;
+        g_connectUserId = DEFAULT_USER_ID;
+        g_failLoad = false;
+        g_missingSymbol = false;
+        g_missingDisconnect = false;
+        g_failConnect = false;
+        g_failDisconnect = false;
+        g_holdDisconnect = false;
+        g_reportDisconnect = false;
+        peer_ = new DialogRemote;
+        ASSERT_NE(peer_, nullptr);
     }
+
     void TearDown() override
     {
-        RunWork();
-        RunTimers(false);
-        EXPECT_TRUE(ResetUiStateForTest());
+        dialogs_.Finish();
+        EXPECT_TRUE(WaitUntil([] { return g_opens == g_closes; }));
+        std::lock_guard lock(g_connectionsMutex);
         g_connections.clear();
-        // The fixture, not the production recovery path, reclaims retained mock sessions.
-        for (auto context : g_contexts) {
-            if (context != nullptr) {
-                delete context;
-            }
-        }
-        g_contexts.clear();
     }
+
+protected:
+    void EmitConnected(size_t index)
+    {
+        auto connection = GetConnection(index);
+        ASSERT_NE(connection, nullptr);
+        connection->OnAbilityConnectDone(AppExecFwk::ElementName(), peer_, ERR_OK);
+    }
+
+    void ExpectDisplay(int count, const char *suffix)
+    {
+        ASSERT_TRUE(WaitUntil([&] { return peer_->shows == count; }));
+        EXPECT_NE(peer_->AbilityName().find(suffix), std::string::npos);
+    }
+
+    DmDialogManager &dialogs_ = DmDialogManager::GetInstance();
+    sptr<DialogRemote> peer_;
 };
-}
-extern "C" void *WrapFfrtAllocAutoManagedFunctionStorageBase(ffrt_function_kind_t)
-{
-    return std::calloc(1, ffrt_auto_managed_function_storage_size);
-}
-extern "C" void WrapFfrtSubmitBase(
-    ffrt_function_header_t *task, const ffrt_deps_t *, const ffrt_deps_t *, const ffrt_task_attr_t *attr)
-{
-    ASSERT_NE(task, nullptr);
-    ASSERT_NE(attr, nullptr);
-    auto delay = ffrt_task_attr_get_delay(attr);
-    EXPECT_TRUE(delay == 0 || delay == CLOSE_TIMEOUT_US);
-    std::lock_guard<std::mutex> lock(g_taskMutex);
-    (delay == 0 ? g_workQueue : g_timers).push_back(task);
-}
+} // namespace
+
 extern "C" void *WrapDlopen(const char *name, int)
 {
-    if (name == nullptr) {
-        ADD_FAILURE() << "Missing module name";
+    if (name == nullptr || std::strcmp(name, UI_SO) != 0) {
+        ADD_FAILURE() << "Unexpected module name";
         return nullptr;
     }
-    EXPECT_STREQ(name, "libdm_ui.z.so");
+    const bool fail = g_failLoad;
+    ++g_attempts;
+    if (fail) {
+        return nullptr;
+    }
     ++g_opens;
-    return g_failOpen ? nullptr : &g_opens;
+    return &g_opens;
 }
-extern "C" void *WrapDlsym(void *, const char *name)
+
+extern "C" void *WrapDlsym(void *handle, const char *name)
 {
-    if (name == nullptr) {
-        ADD_FAILURE() << "Missing symbol name";
-        return nullptr;
-    }
-    if (std::strcmp(name, "DmGetUiApiV1") == 0) {
-        return reinterpret_cast<void *>(GetResidentApi);
-    }
-    EXPECT_STREQ(name, "DmGetUiSessionApiV2");
-    return g_failSessionSymbol ? nullptr : reinterpret_cast<void *>(GetApi);
+    EXPECT_EQ(handle, &g_opens);
+    EXPECT_STREQ(name, DM_UI_API_SYMBOL);
+    return g_missingSymbol ? nullptr : reinterpret_cast<void *>(GetTestApi);
 }
+
 extern "C" void *WrapDlsymTime64(void *handle, const char *name)
 {
     return WrapDlsym(handle, name);
 }
-extern "C" int WrapDlclose(void *)
+
+extern "C" int WrapDlclose(void *handle)
 {
-    EXPECT_EQ(g_inside.load(), 0);
+    EXPECT_EQ(handle, &g_opens);
     ++g_closes;
-    return 0;
+    return ERR_OK;
 }
 
-namespace {
-void VerifyInitializationAndReload()
+HWTEST_F(DmUiLifecycle, BindingWithoutDialogKeepsModuleUnloaded001, TestSize.Level1)
 {
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_opens.load(), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE + 1, nullptr, 0), -1);
-    EXPECT_EQ(g_opens.load(), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, nullptr, 1), -1);
-    g_failOpen = true;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_failOpen = false;
-    g_failApi = true;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    EXPECT_EQ(g_closes.load(), 1);
-    g_failApi = false;
-    for (int cycle = 0; cycle < RELOAD_CYCLES; ++cycle) {
-        int before = g_closes.load();
-        ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-        EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-        EXPECT_EQ(g_closes.load(), before + 1);
-        int callbacks = g_events.load();
-        ASSERT_FALSE(g_connections.empty());
-        ASSERT_NE(g_connections.back(), nullptr);
-        g_connections.back()->OnAbilityConnectDone(AppExecFwk::ElementName(), nullptr, 0);
-        ASSERT_FALSE(g_connections.empty());
-        ASSERT_NE(g_connections.back(), nullptr);
-        g_connections.back()->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-        EXPECT_EQ(g_events.load(), callbacks); // Old generations cannot call unloaded code.
-    }
-    EXPECT_EQ(g_destroys.load(), RELOAD_CYCLES);
+    dialogs_.CloseDialog();
+    dialogs_.Finish();
+    EXPECT_EQ(g_attempts, 0);
 }
 
-void VerifyShowQueuedDuringClose()
+HWTEST_F(DmUiLifecycle, FourDialogsReuseConnectionAndModule001, TestSize.Level1)
 {
-    // The next show is accepted into the host queue while the old close completes.
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    auto closingConnection = g_connections.back();
-    ASSERT_NE(closingConnection, nullptr);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    int dispatched = g_calls.load();
-    int before = g_closes.load();
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_calls.load(), dispatched);
-    closingConnection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-    EXPECT_EQ(g_closes.load(), before + 1);
-    EXPECT_EQ(g_calls.load(), dispatched + 1);
-    g_deferClose = false;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
+    dialogs_.ShowConfirmDialog(CONFIRM_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    JsonObject confirmation(peer_->Payload());
+    EXPECT_EQ(confirmation["deviceName"].Get<std::string>(), INPUT_PARAMS);
+    EXPECT_EQ(confirmation["deviceType"].Get<int32_t>(), DEVICE_TYPE);
+    EXPECT_EQ(confirmation["hostPkgLabel"].Get<std::string>(), "Example");
+    EXPECT_EQ(confirmation["appOperationStr"].Get<std::string>(), "read");
+    EXPECT_EQ(confirmation["appUserData"].Get<std::string>(), "app");
+    EXPECT_EQ(confirmation["title"].Get<std::string>(), "confirmation");
+    EXPECT_TRUE(confirmation["isProxyBind"].Get<bool>());
+    EXPECT_FALSE(confirmation.Contains("serviceType"));
+
+    dialogs_.CloseDialog();
+    ASSERT_TRUE(WaitUntil([&] { return peer_->closes == 1; }));
+    EXPECT_EQ(g_closes, 0);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ExpectDisplay(2, "PincodeUIExtAbility");
+    EXPECT_EQ(peer_->closes, 1);
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ExpectDisplay(3, "InputUIExtAbility");
+    dialogs_.ShowServiceBindConfirmDialog(EMPTY_PARAMS);
+    ExpectDisplay(4, "ConfirmUIExtAbility");
+    dialogs_.Finish();
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    EXPECT_EQ(g_opens, 1);
+    EXPECT_EQ(g_disconnectCalls, 1);
+    EXPECT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(peer_->closes, 2);
 }
 
-void VerifyRetirementWaitsForActiveCall()
+HWTEST_F(DmUiLifecycle, DialogPayloadKeepsUserUntilFinish001, TestSize.Level1)
 {
-    // A callback requests retirement while another module call is still running.
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_blockCallback = true;
-        g_entered = false;
-        g_proceed = false;
-    }
-    ASSERT_FALSE(g_connections.empty());
-    auto connection = g_connections.back();
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    EXPECT_EQ(JsonObject(peer_->Payload())["serviceUserData"].Get<std::string>(), "service");
+
+    dialogs_.CloseDialog();
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ExpectDisplay(2, "PincodeUIExtAbility");
+    JsonObject pin(peer_->Payload());
+    EXPECT_EQ(pin["pinCode"].Get<std::string>(), PIN_PARAMS);
+    EXPECT_EQ(pin["serviceUserData"].Get<std::string>(), "service");
+    EXPECT_EQ(ConnectionCount(), 1);
+    dialogs_.Finish();
+
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2);
+    EXPECT_EQ(g_connectUserId, DEFAULT_USER_ID);
+    EmitConnected(1);
+    ExpectDisplay(3, "ConfirmUIExtAbility");
+    JsonObject confirmation(peer_->Payload());
+    EXPECT_FALSE(confirmation["isServiceBind"].Get<bool>());
+    EXPECT_FALSE(confirmation["isProxyBind"].Get<bool>());
+    EXPECT_EQ(confirmation["serviceUserData"].Get<std::string>(), "");
+    EXPECT_EQ(confirmation["title"].Get<std::string>(), "");
+}
+
+HWTEST_F(DmUiLifecycle, PendingConnectionKeepsBaseDialogFields001, TestSize.Level1)
+{
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1);
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    EXPECT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(peer_->shows, 0);
+
+    EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    JsonObject payload(peer_->Payload());
+    EXPECT_EQ(payload["targetDeviceName"].Get<std::string>(), INPUT_PARAMS);
+    EXPECT_EQ(payload["sysDialogZOrder"].Get<int32_t>(), UPPER_WINDOW_LEVEL);
+    EXPECT_TRUE(payload["isServiceBind"].Get<bool>());
+    EXPECT_EQ(payload["serviceUserData"].Get<std::string>(), "service");
+}
+
+HWTEST_F(DmUiLifecycle, BaseThreadDispatchAndClose001, TestSize.Level1)
+{
+    const auto caller = std::this_thread::get_id();
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1);
+    EXPECT_EQ(GetConnectThread(), caller);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    dialogs_.CloseDialog();
+    EXPECT_EQ(peer_->closes, 1);
+    EXPECT_EQ(peer_->CloseThread(), caller);
+    EXPECT_EQ(g_closes, 0);
+
+    dialogs_.ShowServiceBindConfirmDialog(EMPTY_PARAMS);
+    ExpectDisplay(2, "ConfirmUIExtAbility");
+    dialogs_.CloseDialog();
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ExpectDisplay(3, "InputUIExtAbility");
+    dialogs_.CloseDialog();
+    EXPECT_EQ(peer_->closes, 3);
+    EXPECT_EQ(peer_->CloseThread(), caller);
+    dialogs_.Finish();
+
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 2; }));
+    EXPECT_NE(GetConnectThread(), caller);
+    EmitConnected(1);
+    ExpectDisplay(4, "PincodeUIExtAbility");
+    dialogs_.Finish();
+    EXPECT_EQ(g_opens, 2);
+    EXPECT_EQ(g_closes, 2);
+}
+
+HWTEST_F(DmUiLifecycle, CancelWhileConnectingSuppressesLateShow001, TestSize.Level1)
+{
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    dialogs_.Finish();
+    EXPECT_EQ(g_closes, 0);
+    EXPECT_EQ(g_disconnectCalls, 0);
+
+    g_failLoad = true;
+    EmitConnected(0);
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    EXPECT_EQ(peer_->shows, 0);
+    EXPECT_EQ(g_attempts, 1);
+    EXPECT_EQ(g_disconnectCalls, 1);
+}
+
+HWTEST_F(DmUiLifecycle, CancelWhileConnectingReleasesModuleOnDisconnect001, TestSize.Level1)
+{
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    auto connection = GetConnection(0);
     ASSERT_NE(connection, nullptr);
-    std::thread active([connection] {
-        connection->OnAbilityConnectDone(AppExecFwk::ElementName(), nullptr, 0);
-    });
-    {
-        std::unique_lock<std::mutex> lock(g_gate);
-        g_changed.wait(lock, [] { return g_entered; });
-    }
-    int before = g_closes.load();
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_closes.load(), before);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_proceed = true;
-        g_blockCallback = false;
-        g_changed.notify_all();
-    }
-    active.join();
-    EXPECT_EQ(g_closes.load(), before + 1);
+    dialogs_.Finish();
+    EXPECT_EQ(g_closes, 0);
+    connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), TARGET_TERMINATED);
+    EXPECT_EQ(g_closes, 1);
+    EXPECT_EQ(g_attempts, 1);
+    EXPECT_EQ(g_disconnectCalls, 0);
 }
 
-void VerifyClientReleaseAndPinWork()
+HWTEST_F(DmUiLifecycle, StaleConnectionCannotReplaceNewBinding001, TestSize.Level1)
 {
-    // A UI client registered for cancellation still releases native resources.
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    int before = g_closes.load();
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    EXPECT_EQ(g_closes.load(), before + 1);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    dialogs_.Finish();
+    ASSERT_EQ(g_closes, 0);
 
-    // PIN work is owned by the host and releases the module after closing.
-    EXPECT_EQ(InvokeDmUi(DM_UI_PIN, TEST_PIN, TEST_PIN_SIZE), 0);
-    RunWork();
-    before = g_closes.load();
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_closes.load(), before + 1);
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    EXPECT_EQ(g_closes.load(), before + 1);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE + 1, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_closes.load(), before + 1);
-}
-} // namespace
-
-HWTEST_F(DmUiLifecycle, ReleaseAndReloadWithLateAndConcurrentCallbacks001, TestSize.Level1)
-{
-    ASSERT_NO_FATAL_FAILURE(VerifyInitializationAndReload());
-    ASSERT_NO_FATAL_FAILURE(VerifyShowQueuedDuringClose());
-    ASSERT_NO_FATAL_FAILURE(VerifyRetirementWaitsForActiveCall());
-    ASSERT_NO_FATAL_FAILURE(VerifyClientReleaseAndPinWork());
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2u);
+    EmitConnected(0);
+    EmitConnected(1);
+    ExpectDisplay(1, "InputUIExtAbility");
+    ASSERT_TRUE(WaitUntil([] { return g_disconnectCalls == 1 && g_closes == 1; }));
+    dialogs_.Finish();
+    EXPECT_EQ(g_closes, 2);
+    EXPECT_EQ(g_opens, 2);
+    EXPECT_EQ(g_disconnectCalls, 2);
 }
 
-HWTEST_F(DmUiLifecycle, CloseFailureUsesResidentBackendWithoutDestroyOrUnload001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, FinishWaitsForDisconnectBeforeUnloading001, TestSize.Level1)
 {
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    g_closeResult = DISCONNECT_ERROR;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), DISCONNECT_ERROR);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    EXPECT_EQ(g_destroys.load(), 0);
-    EXPECT_EQ(g_closes.load(), 0);
-    EXPECT_EQ(g_contexts.size(), 1U);
-    for (size_t index = 0; index < MAX_DEFERRED_REQUESTS; ++index) {
-        EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-        EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    }
-    EXPECT_EQ(g_contexts.size(), 1U);
-    EXPECT_EQ(g_opens.load(), 1);
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 1u);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+
+    g_holdDisconnect = true;
+    g_reportDisconnect = true;
+    std::thread finish([this] { dialogs_.Finish(); });
+    EXPECT_TRUE(WaitUntil([] { return g_disconnectCalls == 1; }));
+    EXPECT_EQ(g_closes, 0);
+    g_holdDisconnect = false;
+    finish.join();
+
+    EXPECT_EQ(g_closes, 1);
 }
 
-HWTEST_F(DmUiLifecycle, MissingDisconnectCallbackReplaysPendingOnTimeout001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, FinishClosesActiveDialogAndAllowsNextWindow001, TestSize.Level1)
 {
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    RunTimers();
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    EXPECT_EQ(g_closes.load(), 0);
-    EXPECT_EQ(g_destroys.load(), 0);
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "PincodeUIExtAbility");
+
+    dialogs_.Finish();
+    EXPECT_EQ(peer_->closes, 1);
+    EXPECT_EQ(g_disconnectCalls, 1);
+    EXPECT_EQ(g_opens, 1);
+    EXPECT_EQ(g_closes, 1);
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2u);
+    EmitConnected(1);
+    ExpectDisplay(2, "InputUIExtAbility");
+    dialogs_.Finish();
+    EXPECT_EQ(g_opens, 2);
+    EXPECT_EQ(g_closes, 2);
 }
 
-HWTEST_F(DmUiLifecycle, FailedDisconnectCallbackRecoversImmediately001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, FailedFirstLoadCanRetry001, TestSize.Level1)
 {
-    g_disconnectResult = DISCONNECT_ERROR;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    EXPECT_EQ(g_closes.load(), 0);
-    EXPECT_EQ(g_destroys.load(), 0);
+    g_failLoad = true;
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return g_attempts == 1; }));
+    dialogs_.Finish();
+    g_failLoad = false;
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    dialogs_.Finish();
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    EXPECT_EQ(g_opens, 1);
 }
 
-HWTEST_F(DmUiLifecycle, StaleWatchdogCannotRecoverNewGeneration001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, IncompleteApiIsClosedAndCanRetry001, TestSize.Level1)
 {
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    ASSERT_EQ(g_closes.load(), 1);
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    auto currentConnection = g_connections.back();
-    ASSERT_NE(currentConnection, nullptr);
-    std::vector<ffrt_function_header_t *> staleTimers;
-    {
-        std::lock_guard<std::mutex> lock(g_taskMutex);
-        staleTimers.swap(g_timers);
-    }
-    EXPECT_EQ(staleTimers.size(), 1U);
-    g_deferClose = true;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    // The stale timeout must not recover a successor that is also closing.
-    RunTasks(staleTimers, true);
-    currentConnection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-    EXPECT_EQ(g_closes.load(), TWO_SESSIONS);
-    EXPECT_EQ(g_destroys.load(), TWO_SESSIONS);
-    RunTimers();
-    g_deferClose = false;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_closes.load(), THREE_SESSIONS);
+    g_missingSymbol = true;
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    g_missingSymbol = false;
+    g_missingDisconnect = true;
+    dialogs_.ShowConfirmDialog(EMPTY_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 2; }));
+    EXPECT_EQ(g_connectCalls, 0);
+    g_missingDisconnect = false;
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    dialogs_.Finish();
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 3; }));
 }
 
-HWTEST_F(DmUiLifecycle, RepeatedCloseCancelsDeferredDisplay001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, TargetTerminationAllowsNextConnection001, TestSize.Level1)
 {
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    RunTimers();
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 1);
-}
-
-HWTEST_F(DmUiLifecycle, QueueCapacityIsBoundedAndRecoveryDrainsIt001, TestSize.Level1)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    for (size_t index = 0; index < MAX_DEFERRED_REQUESTS; ++index) {
-        EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    }
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    RunTimers();
-    EXPECT_EQ(g_residentCalls.load(), static_cast<int>(MAX_DEFERRED_REQUESTS));
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-}
-
-HWTEST_F(DmUiLifecycle, RecoveryWaitsForExecutingModuleCall001, TestSize.Level1)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_blockCallback = true;
-    }
-    ASSERT_FALSE(g_connections.empty());
-    auto activeConnection = g_connections.back();
-    ASSERT_NE(activeConnection, nullptr);
-    std::thread running([activeConnection] {
-        activeConnection->OnAbilityConnectDone(AppExecFwk::ElementName(), nullptr, 0);
-    });
-    {
-        std::unique_lock<std::mutex> lock(g_gate);
-        g_changed.wait(lock, [] { return g_entered; });
-    }
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    RunTimers();
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    EXPECT_EQ(g_closes.load(), 0);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_blockCallback = false;
-        g_proceed = true;
-        g_changed.notify_all();
-    }
-    running.join();
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    EXPECT_EQ(g_destroys.load(), 0);
-}
-
-HWTEST_F(DmUiLifecycle, LateCallbackCannotUnloadResidentBackend001, TestSize.Level1)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    auto old = g_connections.back();
-    ASSERT_NE(old, nullptr);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    RunTimers();
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    old->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-    int before = g_events.load();
-    old->OnAbilityConnectDone(AppExecFwk::ElementName(), nullptr, 0);
-    EXPECT_EQ(g_events.load(), before);
-    EXPECT_EQ(g_closes.load(), 0);
-    EXPECT_EQ(g_destroys.load(), 0);
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    EXPECT_EQ(g_lastResidentOperation.load(), DM_UI_CLOSE);
-    int callsBeforeInvalid = g_residentCalls.load();
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE + 1, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    EXPECT_EQ(g_residentCalls.load(), callsBeforeInvalid);
-}
-
-HWTEST_F(DmUiLifecycle, RegisteredUiCloseFailureAlsoRecovers001, TestSize.Level1)
-{
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    g_closeResult = DISCONNECT_ERROR;
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    EXPECT_EQ(g_destroys.load(), 0);
-}
-
-HWTEST_F(DmUiLifecycle, MissingResidentApiAndCreateFailureCanRetry001, TestSize.Level1)
-{
-    g_failResidentApi = true;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_failResidentApi = false;
-    g_failCreate = true;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_failCreate = false;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_destroys.load(), 1);
-}
-
-HWTEST_F(DmUiLifecycle, MissingUnloadCapabilityIsRejectedAndCanRetry001, TestSize.Level1)
-{
-    g_sessionFlags = 0;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    EXPECT_EQ(g_opens.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-    EXPECT_EQ(g_destroys.load(), 0);
-    EXPECT_EQ(g_calls.load(), 0);
-    EXPECT_TRUE(g_contexts.empty());
-    g_sessionFlags = DM_UI_CAN_UNLOAD_DIALOG;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), TWO_SESSIONS);
-    RunTimers();
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_opens.load(), THREE_SESSIONS);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_destroys.load(), TWO_SESSIONS);
-    EXPECT_EQ(g_closes.load(), THREE_SESSIONS);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-}
-
-namespace {
-void VerifySuccessfulDisconnectBeforeDrain(bool acknowledgeBeforeTimeout)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    auto connection = g_connections.back();
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EXPECT_TRUE(JsonObject(peer_->Payload())["isServiceBind"].Get<bool>());
+    auto connection = GetConnection(0);
     ASSERT_NE(connection, nullptr);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_blockCallback = true;
-    }
-    ASSERT_FALSE(g_connections.empty());
-    auto activeConnection = g_connections.back();
-    ASSERT_NE(activeConnection, nullptr);
-    std::thread running([activeConnection] {
-        activeConnection->OnAbilityConnectDone(AppExecFwk::ElementName(), nullptr, 0);
-    });
-    {
-        std::unique_lock<std::mutex> lock(g_gate);
-        g_changed.wait(lock, [] { return g_entered; });
-    }
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    if (acknowledgeBeforeTimeout) {
-        connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-        RunTimers();
-    } else {
-        RunTimers();
-        connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-    }
-    EXPECT_EQ(g_destroys.load(), 0);
-    EXPECT_EQ(g_closes.load(), 0);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_blockCallback = false;
-        g_proceed = true;
-        g_changed.notify_all();
-    }
-    running.join();
+    connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), TARGET_TERMINATED);
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 2; }));
+    EXPECT_EQ(g_connectUserId, DEFAULT_USER_ID);
+    EmitConnected(1);
+    ExpectDisplay(2, "InputUIExtAbility");
+    JsonObject input(peer_->Payload());
+    EXPECT_EQ(input["deviceName"].Get<std::string>(), "");
+    EXPECT_EQ(input["deviceType"].Get<int32_t>(), DEFAULT_DEVICE_TYPE);
+    EXPECT_FALSE(input["isServiceBind"].Get<bool>());
+    EXPECT_FALSE(input["isProxyBind"].Get<bool>());
+    EXPECT_EQ(input["serviceUserData"].Get<std::string>(), "");
+    EXPECT_EQ(input["title"].Get<std::string>(), "");
+    dialogs_.Finish();
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    EXPECT_EQ(g_opens, 1);
 }
 
-HWTEST_F(DmUiLifecycle, TargetTerminationReleasesWithoutExplicitClose001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, LateDisconnectKeepsReplacementDialog001, TestSize.Level1)
 {
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    auto old = g_connections.back();
-    ASSERT_NE(old, nullptr);
-    old->OnAbilityDisconnectDone(AppExecFwk::ElementName(), DM_UI_TARGET_TERMINATED);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_INPUT, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    old->OnAbilityDisconnectDone(AppExecFwk::ElementName(), DM_UI_TARGET_TERMINATED);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_destroys.load(), TWO_SESSIONS);
+    dialogs_.ShowConfirmDialog(CONFIRM_PARAMS);
+    auto previous = GetConnection(0);
+    ASSERT_NE(previous, nullptr);
+    EmitConnected(0);
+    ExpectDisplay(1, "ConfirmUIExtAbility");
+
+    dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
+    ASSERT_EQ(ConnectionCount(), 2);
+    previous->OnAbilityDisconnectDone(AppExecFwk::ElementName(), ERR_OK);
+    ffrt::wait();
+    EmitConnected(1);
+    ExpectDisplay(2, "ConfirmUIExtAbility");
+
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ExpectDisplay(3, "InputUIExtAbility");
+    JsonObject input(peer_->Payload());
+    EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
+    EXPECT_EQ(input["serviceUserData"].Get<std::string>(), "service");
+    EXPECT_TRUE(input["isServiceBind"].Get<bool>());
+    EXPECT_EQ(ConnectionCount(), 2);
+    EXPECT_EQ(g_opens, 1);
 }
 
-} // namespace
-
-HWTEST_F(DmUiLifecycle, SuccessfulDisconnectBeforeTimeoutKeepsReleasePath001, TestSize.Level1)
+HWTEST_F(DmUiLifecycle, FailedConnectAllowsRetryAndFailedDisconnectReleases001, TestSize.Level1)
 {
-    ASSERT_NO_FATAL_FAILURE(VerifySuccessfulDisconnectBeforeDrain(true));
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    g_deferClose = false;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_closes.load(), TWO_SESSIONS);
+    g_failConnect = true;
+    dialogs_.ShowPinDialog(PIN_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return g_connectCalls == 1; }));
+    g_failConnect = false;
+    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    ASSERT_TRUE(WaitUntil([] { return ConnectionCount() == 1; }));
+    EmitConnected(0);
+    ExpectDisplay(1, "InputUIExtAbility");
+    g_failDisconnect = true;
+    dialogs_.Finish();
+    ASSERT_TRUE(WaitUntil([] { return g_closes == 1; }));
+    EXPECT_EQ(g_disconnectCalls, 1);
 }
-
-HWTEST_F(DmUiLifecycle, SuccessfulDisconnectCancelsRecoveryBeforeLastCallReturns001, TestSize.Level1)
-{
-    ASSERT_NO_FATAL_FAILURE(VerifySuccessfulDisconnectBeforeDrain(false));
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    g_deferClose = false;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_closes.load(), TWO_SESSIONS);
-}
-
-HWTEST_F(DmUiLifecycle, CloseDuringReplayCancelsRemainingRequests001, TestSize.Level1)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    constexpr size_t requestsToCancel = 3;
-    for (size_t index = 0; index < requestsToCancel; ++index) {
-        EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    }
-    g_closeOnResidentShow = true;
-    RunTimers();
-    // The first show and its reentrant close run; later, stale shows are cancelled.
-    EXPECT_EQ(g_residentCalls.load(), SHOW_AND_CLOSE_CALLS);
-    EXPECT_EQ(g_lastResidentOperation.load(), DM_UI_CLOSE);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), REPLAY_AND_NEXT_SHOW_CALLS);
-    EXPECT_EQ(g_closes.load(), 0);
-}
-
-HWTEST_F(DmUiLifecycle, AllDialogTypesReleaseAndReload001, TestSize.Level1)
-{
-    constexpr uint32_t operations[] = { DM_UI_CONFIRM, DM_UI_SERVICE_CONFIRM, DM_UI_PIN, DM_UI_INPUT };
-    int expected = 0;
-    for (uint32_t operation : operations) {
-        EXPECT_EQ(InvokeDmUi(operation, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-        RunWork();
-        DmDialogClient::GetInstance().ReleaseSession(operation);
-        EXPECT_EQ(g_closes.load(), ++expected);
-        EXPECT_EQ(g_destroys.load(), expected);
-    }
-    EXPECT_EQ(g_workCalls.load(), 1);
-}
-
-HWTEST_F(DmUiLifecycle, QueuedPinWorkKeepsLeaseUntilCancelledTaskReturns001, TestSize.Level1)
-{
-    ASSERT_EQ(InvokeDmUi(DM_UI_PIN, TEST_PIN, TEST_PIN_SIZE), 0);
-    EXPECT_EQ(g_workCalls.load(), 0);
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
-    EXPECT_EQ(g_destroys.load(), 0);
-    EXPECT_EQ(g_closes.load(), 0);
-    RunWork();
-    EXPECT_EQ(g_workCalls.load(), 0);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-}
-
-HWTEST_F(DmUiLifecycle, ExecutingPinWorkPreventsUnload001, TestSize.Level1)
-{
-    g_blockWork = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_PIN, TEST_PIN, TEST_PIN_SIZE), 0);
-    std::thread running([] { RunWork(); });
-    {
-        std::unique_lock<std::mutex> lock(g_gate);
-        g_changed.wait(lock, [] { return g_workEntered; });
-    }
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
-    EXPECT_EQ(g_destroys.load(), 0);
-    EXPECT_EQ(g_closes.load(), 0);
-    RunTimers();
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_workProceed = true;
-        g_changed.notify_all();
-    }
-    running.join();
-    EXPECT_EQ(g_workCalls.load(), 1);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-}
-
-HWTEST_F(DmUiLifecycle, DifferentDialogCancellationCannotCloseCurrentDialog001, TestSize.Level1)
-{
-    ASSERT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    int dispatched = g_calls.load();
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
-    EXPECT_EQ(g_calls.load(), dispatched);
-    EXPECT_EQ(g_closes.load(), 0);
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_INPUT);
-    EXPECT_EQ(g_closes.load(), 1);
-    ASSERT_EQ(InvokeDmUi(DM_UI_SERVICE_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    EXPECT_EQ(g_closes.load(), TWO_SESSIONS);
-}
-
-HWTEST_F(DmUiLifecycle, TypedCancelPreservesOtherQueuedDialogs001, TestSize.Level1)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    auto connection = g_connections.back();
-    ASSERT_NE(connection, nullptr);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    int dispatched = g_calls.load();
-    EXPECT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_SERVICE_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-    EXPECT_EQ(g_calls.load(), dispatched + 1);
-    DmDialogClient::GetInstance().ReleaseConfirmSession();
-    EXPECT_EQ(g_calls.load(), dispatched + 1);
-    g_deferClose = false;
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_INPUT);
-    EXPECT_EQ(g_closes.load(), TWO_SESSIONS);
-}
-
-HWTEST_F(DmUiLifecycle, SupersededPinWorkDoesNotConnectAfterInput001, TestSize.Level1)
-{
-    ASSERT_EQ(InvokeDmUi(DM_UI_PIN, TEST_PIN, TEST_PIN_SIZE), 0);
-    ASSERT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
-    RunWork();
-    EXPECT_EQ(g_workCalls.load(), 0);
-    EXPECT_EQ(g_closes.load(), 0);
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_INPUT);
-    EXPECT_EQ(g_closes.load(), 1);
-}
-
-HWTEST_F(DmUiLifecycle, PinWorkDrainsBeforeFailureRecovery001, TestSize.Level1)
-{
-    ASSERT_EQ(InvokeDmUi(DM_UI_PIN, TEST_PIN, TEST_PIN_SIZE), 0);
-    g_closeResult = DISCONNECT_ERROR;
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
-    EXPECT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    RunWork();
-    EXPECT_EQ(g_workCalls.load(), 0);
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    EXPECT_EQ(g_lastResidentOperation.load(), DM_UI_INPUT);
-    EXPECT_EQ(g_closes.load(), 0);
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
-    EXPECT_EQ(g_residentCalls.load(), 1);
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_INPUT);
-    EXPECT_EQ(g_residentCalls.load(), SHOW_AND_CLOSE_CALLS);
-    EXPECT_EQ(g_lastResidentOperation.load(), DM_UI_CLOSE);
-}
-
-HWTEST_F(DmUiLifecycle, MissingV2SymbolAndOldApiVersionAreRejected001, TestSize.Level1)
-{
-    g_failSessionSymbol = true;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_failSessionSymbol = false;
-    constexpr uint32_t oldSessionVersion = 1;
-    g_sessionVersion = oldSessionVersion;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    EXPECT_EQ(g_calls.load(), 0);
-    EXPECT_EQ(g_destroys.load(), 0);
-    g_sessionVersion = DM_UI_SESSION_API_VERSION;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_destroys.load(), 1);
-}
-
-// @tc.name: RepeatedGlobalClose001
-// @tc.desc: Repeated closes cancel queued displays without disconnecting twice.
-// @tc.type: FUNC
-HWTEST_F(DmUiLifecycle, RepeatedGlobalClose001, TestSize.Level1)
-{
-    g_deferClose = true;
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    ASSERT_FALSE(g_connections.empty());
-    ASSERT_FALSE(g_connections.empty());
-    auto connection = g_connections.back();
-    ASSERT_NE(connection, nullptr);
-    ASSERT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    int calls = g_calls.load();
-    ASSERT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_calls.load(), calls);
-    connection->OnAbilityDisconnectDone(AppExecFwk::ElementName(), 0);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-    EXPECT_EQ(g_calls.load(), calls);
-    ASSERT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    EXPECT_EQ(g_residentCalls.load(), 0);
-    g_deferClose = false;
-    DmDialogClient::GetInstance().ReleaseSession(DM_UI_INPUT);
-    EXPECT_EQ(g_destroys.load(), TWO_SESSIONS);
-}
-
-// @tc.name: ConcurrentShowCancellation001
-// @tc.desc: Typed cancellation follows actual serialized display order.
-// @tc.type: FUNC
-HWTEST_F(DmUiLifecycle, ConcurrentShowCancellation001, TestSize.Level1)
-{
-    g_blockShow = true;
-    std::thread first([] { EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0); });
-    {
-        std::unique_lock<std::mutex> lock(g_gate);
-        g_changed.wait(lock, [] { return g_entered; });
-    }
-    std::atomic<bool> secondStarted{ false };
-    std::thread second([&secondStarted] {
-        secondStarted = true;
-        EXPECT_EQ(InvokeDmUi(DM_UI_INPUT, TEST_PAYLOAD, TEST_PAYLOAD_SIZE), 0);
-    });
-    while (!secondStarted.load()) {
-        std::this_thread::yield();
-    }
-    // Bounded wait also allows the old implementation to enter its second call.
-    constexpr auto overlapWindow = std::chrono::milliseconds(50);
-    std::this_thread::sleep_for(overlapWindow);
-    {
-        std::lock_guard<std::mutex> lock(g_gate);
-        g_blockShow = false;
-        g_proceed = true;
-        g_changed.notify_all();
-    }
-    first.join();
-    second.join();
-    uint32_t last = g_lastOperation.load();
-    ASSERT_LT(last, static_cast<uint32_t>(DM_UI_CLOSE));
-    DmDialogClient::GetInstance().ReleaseSession(last);
-    EXPECT_EQ(g_destroys.load(), 1);
-    EXPECT_EQ(g_closes.load(), 1);
-}
-
-// @tc.name: MissingFunctionPointers001
-// @tc.desc: Incomplete function tables must never be dereferenced.
-// @tc.type: FUNC
-HWTEST_F(DmUiLifecycle, MissingFunctionPointers001, TestSize.Level1)
-{
-    const DmUiSessionApi saved = g_api;
-    g_api.create = nullptr;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_api = saved;
-    g_api.invoke = nullptr;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_api = saved;
-    g_api.connected = nullptr;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_api = saved;
-    g_api.disconnected = nullptr;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_api = saved;
-    g_api.destroy = nullptr;
-    EXPECT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), -1);
-    g_api = saved;
-    EXPECT_EQ(g_calls.load(), 0);
-    EXPECT_TRUE(g_contexts.empty());
-    ASSERT_EQ(InvokeDmUi(DM_UI_CONFIRM, EMPTY_JSON, EMPTY_JSON_SIZE), 0);
-    EXPECT_EQ(InvokeDmUi(DM_UI_CLOSE, nullptr, 0), 0);
-    EXPECT_EQ(g_destroys.load(), 1);
-}
+} // namespace OHOS::DistributedHardware

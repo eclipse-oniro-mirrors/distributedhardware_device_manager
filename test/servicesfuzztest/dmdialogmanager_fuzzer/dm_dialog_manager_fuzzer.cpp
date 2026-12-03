@@ -13,25 +13,37 @@
  * limitations under the License.
  */
 
-#include <cstdlib>
+#include <array>
 #include <fuzzer/FuzzedDataProvider.h>
 #include <string>
 
-#include "dm_dialog_manager_fuzzer.h"
 #include "dm_dialog_manager.h"
+#include "dm_dialog_manager_fuzzer.h"
 
-namespace OHOS {
-namespace DistributedHardware {
-constexpr size_t MAX_STRING_LENGTH = 1024;
-
-void ShowServiceBindConfirmDialogFuzzTest(FuzzedDataProvider &fdp)
+extern "C" void *WrapDlopen(const char *, int)
 {
-    std::string param = fdp.ConsumeRandomLengthString(MAX_STRING_LENGTH);
-    DmDialogManager::GetInstance().ShowServiceBindConfirmDialog(param);
+    return nullptr;
 }
 
+namespace OHOS::DistributedHardware {
+namespace {
+constexpr size_t MAX_STRING_LENGTH = 1024;
+constexpr std::array SHOW_DIALOGS{
+    &DmDialogManager::ShowConfirmDialog,
+    &DmDialogManager::ShowServiceBindConfirmDialog,
+    &DmDialogManager::ShowPinDialog,
+    &DmDialogManager::ShowInputDialog,
+};
 }
+
+void ShowDialogFuzzTest(FuzzedDataProvider &fdp)
+{
+    const auto show = fdp.PickValueInArray(SHOW_DIALOGS);
+    (DmDialogManager::GetInstance().*show)(fdp.ConsumeRandomLengthString(MAX_STRING_LENGTH));
+    ffrt::wait();
 }
+
+} // namespace OHOS::DistributedHardware
 
 /* Fuzzer entry point */
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
@@ -42,6 +54,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     }
     FuzzedDataProvider fdp(data, size);
     /* Run your code on data */
-    OHOS::DistributedHardware::ShowServiceBindConfirmDialogFuzzTest(fdp);
+    OHOS::DistributedHardware::ShowDialogFuzzTest(fdp);
     return 0;
 }

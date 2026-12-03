@@ -21,7 +21,7 @@
 #include "dm_auth_manager.h"
 #include "dm_anonymous.h"
 #include "dm_constants.h"
-#include "dm_dialog_manager_mock.h"
+#include "dm_dialog_manager.h"
 #include "dm_log.h"
 #include "dm_radar_helper.h"
 #include "multiple_user_connector.h"
@@ -40,6 +40,7 @@ static int32_t g_leftAclNumber = 0;
 static int32_t g_trustNumber = 0;
 static std::string g_accountId = "";
 static std::string g_createSimpleMessageReturnDataStr = "{}";
+static std::string g_inputDialogDeviceName;
 
 namespace OHOS {
 namespace DistributedHardware {
@@ -56,6 +57,11 @@ bool DmAuthManager::IsIdenticalAccount()
 bool DmAuthManager::IsScreenLocked()
 {
     return g_isLocked;
+}
+
+void DmDialogManager::ShowInputDialog(const std::string &param)
+{
+    g_inputDialogDeviceName = param;
 }
 
 bool SoftbusConnector::CheckIsOnline(const std::string &targetDeviceId)
@@ -95,8 +101,6 @@ bool DeviceProfileConnector::CheckSrcDevIdInAclForDevBind(const std::string &pkg
 
 void DmAuthManagerTest::SetUp()
 {
-    DmDialogManagerMock::dmDialogManagerMock = std::make_shared<testing::NiceMock<DmDialogManagerMock>>();
-    ASSERT_NE(DmDialogManagerMock::dmDialogManagerMock, nullptr);
     InitDeviceAuthService();
     std::shared_ptr<SoftbusConnector> softbusConnector = std::make_shared<SoftbusConnector>();
     std::shared_ptr<DeviceManagerServiceListener> listener = std::make_shared<DeviceManagerServiceListener>();
@@ -118,13 +122,17 @@ void DmAuthManagerTest::SetUp()
 }
 void DmAuthManagerTest::TearDown()
 {
-    authManager_ = nullptr;
-    DmDialogManagerMock::dmDialogManagerMock = nullptr;
-    g_isLocked = false;
+    if (authManager_ != nullptr && authManager_->softbusConnector_ != nullptr) {
+        auto session = authManager_->softbusConnector_->GetSoftbusSession();
+        if (session != nullptr) {
+            session->UnRegisterSessionCallback();
+        }
+    }
     g_bindType = INVALIED_TYPE;
     g_createSimpleMessageReturnDataStr = "{}";
     g_isIdenticalAccountReturnBoolValue = false;
     g_leftAclNumber = 0;
+    g_inputDialogDeviceName.clear();
 }
 void DmAuthManagerTest::SetUpTestCase()
 {
@@ -137,7 +145,6 @@ void DmAuthManagerTest::TearDownTestCase()
 
 HWTEST_F(DmAuthManagerTest, ShowStartAuthDialog001, testing::ext::TestSize.Level1)
 {
-    EXPECT_CALL(*DmDialogManagerMock::dmDialogManagerMock, ShowInputDialog(testing::_)).Times(0);
     authManager_->authResponseContext_->authType = AUTH_TYPE_UNKNOW;
     authManager_->authRequestState_ = nullptr;
     authManager_->authResponseState_ = nullptr;
@@ -145,24 +152,23 @@ HWTEST_F(DmAuthManagerTest, ShowStartAuthDialog001, testing::ext::TestSize.Level
     authManager_->ShowStartAuthDialog();
     ASSERT_EQ(authManager_->authResponseContext_->state, STATUS_DM_AUTH_DEFAULT);
 
-    ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(DmDialogManagerMock::dmDialogManagerMock.get()));
-    EXPECT_CALL(*DmDialogManagerMock::dmDialogManagerMock, ShowInputDialog("test")).Times(1);
     g_isLocked = false;
     authManager_->authResponseContext_->targetDeviceName = "test";
     authManager_->ShowStartAuthDialog();
-    ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(DmDialogManagerMock::dmDialogManagerMock.get()));
+    ASSERT_TRUE(authManager_->pincodeDialogEverShown_);
+    EXPECT_EQ(g_inputDialogDeviceName, authManager_->authResponseContext_->targetDeviceName);
 }
 
 HWTEST_F(DmAuthManagerTest, ShowStartAuthDialog002, testing::ext::TestSize.Level0)
 {
-    EXPECT_CALL(*DmDialogManagerMock::dmDialogManagerMock, ShowInputDialog(testing::_)).Times(0);
     authManager_->authResponseContext_->authType = AUTH_TYPE_NFC;
     authManager_->importAuthCode_ = "123456";
     authManager_->importPkgName_ = "hostPkgName";
     authManager_->authResponseContext_->hostPkgName = "hostPkgName";
     authManager_->authResponseContext_->targetDeviceName = "ShowStartAuthDialog_004";
     authManager_->ShowStartAuthDialog();
-    ASSERT_TRUE(testing::Mock::VerifyAndClearExpectations(DmDialogManagerMock::dmDialogManagerMock.get()));
+    EXPECT_FALSE(authManager_->pincodeDialogEverShown_);
+    EXPECT_TRUE(g_inputDialogDeviceName.empty());
 }
 
 HWTEST_F(DmAuthManagerTest, DeleteAcl001, testing::ext::TestSize.Level0)

@@ -28,7 +28,7 @@
 #include "dm_auth_state.h"
 #include "dm_auth_state_machine.h"
 #include "dm_crypto.h"
-#include "dm_dialog_client.h"
+#include "dm_dialog_manager.h"
 #include "dm_language_manager.h"
 #include "dm_log.h"
 #include "dm_negotiate_process.h"
@@ -904,7 +904,7 @@ int32_t AuthSinkConfirmState::ShowServiceBindConfigDialog(std::shared_ptr<DmAuth
     }
     CreateServiceBindProxyData(context, jsonObj);
     const std::string params = jsonObj.Dump();
-    DmDialogClient::GetInstance().ShowServiceBindConfirmDialog(params);
+    DmDialogManager::GetInstance().ShowServiceBindConfirmDialog(params);
 
     LOGI("end");
     return DM_OK;
@@ -921,7 +921,7 @@ int32_t AuthSinkConfirmState::ShowDeviceBindConfigDialog(std::shared_ptr<DmAuthC
     GetBundleLabel(context);
     CreateProxyData(context, jsonObj);
     const std::string params = jsonObj.Dump();
-    DmDialogClient::GetInstance().ShowConfirmDialog(params);
+    DmDialogManager::GetInstance().ShowConfirmDialog(params);
 
     LOGI("end");
     return DM_OK;

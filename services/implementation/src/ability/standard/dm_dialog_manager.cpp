@@ -15,199 +15,136 @@
 
 #include "dm_dialog_manager.h"
 
-#include <pthread.h>
-#include <thread>
+#include <dlfcn.h>
+#include <atomic>
+#include <mutex>
+#include <new>
+#include <utility>
 
-#include "ability_manager_client.h"
-#include "iservice_registry.h"
-#include "system_ability_definition.h"
-#include "dm_ui_constants.h"
-#include "dm_constants.h"
+#include "ability_connect_callback_stub.h"
 #include "dm_anonymous.h"
+#include "dm_constants.h"
 #include "dm_log.h"
-#include "dm_crypto.h"
-#include "parameter.h"
-#include "dm_single_instance.h"
+#include "dm_ui_api.h"
+#include "dm_ui_constants.h"
+#include "ffrt.h"
+#include "json_object.h"
+#include "message_parcel.h"
+#include "string_ex.h"
 
-namespace OHOS {
-namespace DistributedHardware {
+namespace OHOS::DistributedHardware {
 namespace {
-constexpr int32_t MESSAGE_PARCEL_KEY_SIZE = 3;
+constexpr char UI_LIBRARY[] = "libdm_ui.z.so";
+constexpr char DM_UI_BUNDLE_NAME[] = "com.ohos.devicemanagerui";
+constexpr char CONFIRM_ABILITY_NAME[] = "com.ohos.devicemanagerui.ConfirmUIExtAbility";
+constexpr char PIN_ABILITY_NAME[] = "com.ohos.devicemanagerui.PincodeUIExtAbility";
+constexpr char INPUT_ABILITY_NAME[] = "com.ohos.devicemanagerui.InputUIExtAbility";
+constexpr uint32_t SHOW_DIALOG = 1;
+constexpr uint32_t CLOSE_DIALOG = 3;
+constexpr int32_t PARCEL_PAIRS = 3;
+constexpr int32_t UI_FAILURE = -1;
 constexpr int32_t WINDOW_LEVEL_UPPER = 2;
 constexpr int32_t WINDOW_LEVEL_DEFAULT = 1;
 constexpr int32_t PROXY_DEFAULT = 11;
-constexpr const char* CONNECT_PIN_DIALOG = "pinDialog";
-constexpr const char* DM_UI_BUNDLE_NAME = "com.ohos.devicemanagerui";
-constexpr const char* CONFIRM_ABILITY_NAME = "com.ohos.devicemanagerui.ConfirmUIExtAbility";
-constexpr const char* PIN_ABILITY_NAME = "com.ohos.devicemanagerui.PincodeUIExtAbility";
-constexpr const char* TAG_SERVICE_TYPE = "serviceType";
-constexpr const char* INPUT_ABILITY_NAME = "com.ohos.devicemanagerui.InputUIExtAbility";
-constexpr uint32_t CLOSE_DIALOG_CMD_CODE = 3;
-constexpr uint32_t SHOW_DIALOG_CMD_CODE = 1;
-constexpr const char* TAG_USER_ID = "userId";
-}
-DM_IMPLEMENT_SINGLE_INSTANCE(DmDialogManager);
+constexpr char TAG_USER_ID[] = "userId";
 
-DmDialogManager *DmDialogManager::CreateSession(const DmUiSessionHost &host, void *connection)
+bool HasRequiredUiFunctions(const DmUiApi *api)
 {
-    if (connection == nullptr || host.size != sizeof(DmUiSessionHost) || host.retire == nullptr ||
-        host.submit == nullptr) {
-        return nullptr;
-    }
-    auto session = new (std::nothrow) DmDialogManager;
-    if (session != nullptr) {
-        session->managedSession_ = true;
-        session->sessionHost_ = host;
-        session->dialogConnectionCallback_ =
-            sptr<AAFwk::IAbilityConnection>(static_cast<AAFwk::IAbilityConnection *>(connection));
-    }
-    return session;
+    return api != nullptr && api->connect != nullptr && api->disconnect != nullptr;
 }
 
-void DmDialogManager::DestroySession(DmDialogManager *session)
-{
-    if (session == nullptr) {
-        return;
-    }
-    delete session;
-}
-
-namespace {
-sptr<AAFwk::IAbilityManager> GetSessionAbilityManager()
-{
-    auto manager = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
-    if (manager == nullptr) {
-        return nullptr;
-    }
-    auto remote = manager->GetSystemAbility(ABILITY_MGR_SERVICE_ID);
-    return remote == nullptr ? nullptr : iface_cast<AAFwk::IAbilityManager>(remote);
-}
 } // namespace
 
-void DmDialogManager::RetireSession()
-{
-    if (sessionHost_.retire == nullptr) {
-        LOGE("UI retirement callback unavailable");
-        return;
-    }
-    sessionHost_.retire(sessionHost_.generation);
-}
-
-void DmDialogManager::ConnectSessionExtension()
-{
-    sptr<IRemoteObject> existing;
-    sptr<AAFwk::IAbilityConnection> connection;
-    int32_t userId;
+class __attribute__((visibility("hidden"))) UiModule {
+public:
+    UiModule(void *handle, const DmUiApi &api) : handle_(handle), api_(api)
     {
-        std::lock_guard<ffrt::mutex> lock(mutex_);
-        if (sessionClosing_) {
+    }
+    ~UiModule()
+    {
+        CloseLibrary(handle_);
+    }
+
+    static std::shared_ptr<UiModule> Load()
+    {
+        void *handle = dlopen(UI_LIBRARY, RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr) {
+            LOGE("UI_SO dlopen failed %{public}s", dlerror());
+            return nullptr;
+        }
+        LOGI("UI_SO dlopen success");
+        auto getApi = reinterpret_cast<GetDmUiApi>(dlsym(handle, DM_UI_API_SYMBOL));
+        const auto *api = getApi != nullptr ? getApi() : nullptr;
+        if (!HasRequiredUiFunctions(api)) {
+            LOGE("UI_SO invalid function table");
+            CloseLibrary(handle);
+            return nullptr;
+        }
+        return std::make_shared<UiModule>(handle, *api);
+    }
+
+    const DmUiApi &Api() const
+    {
+        return api_;
+    }
+
+private:
+    static void CloseLibrary(void *handle)
+    {
+        const int32_t result = dlclose(handle);
+        LOGI("UI_SO dlclose result=%{public}d", result);
+    }
+
+    void *const handle_;
+    const DmUiApi api_;
+};
+
+class __attribute__((visibility("hidden"))) DmDialogManager::DialogAbilityConnection
+    : public AAFwk::AbilityConnectionStub {
+public:
+    enum class State { PENDING, CONNECTED, CONNECT_FAILED, DISCONNECTED };
+
+    explicit DialogAbilityConnection(const std::shared_ptr<UiModule> &module) : pendingModule_(module)
+    {
+    }
+
+    std::shared_ptr<UiModule> TakePendingModule()
+    {
+        return std::atomic_exchange(&pendingModule_, std::shared_ptr<UiModule>{});
+    }
+
+    void OnAbilityConnectDone(
+        const AppExecFwk::ElementName &, const sptr<IRemoteObject> &remote, int32_t result) override;
+    void OnAbilityDisconnectDone(const AppExecFwk::ElementName &, int32_t result) override;
+    static void Disconnect(const sptr<DialogAbilityConnection> &connection, const std::shared_ptr<UiModule> &module)
+    {
+        if (module == nullptr || connection == nullptr || connection->state == State::DISCONNECTED) {
             return;
         }
-        existing = g_remoteObject;
-        if (existing == nullptr && sessionRequested_) {
-            // The pending connection callback will display the latest parameters.
-            return;
-        }
-        connection = dialogConnectionCallback_;
-        userId = userId_;
-        sessionRequested_ = true;
-    }
-    if (existing != nullptr) {
-        OnAbilityConnectDone(AppExecFwk::ElementName(), existing, ERR_OK);
-        return;
-    }
-    auto manager = GetSessionAbilityManager();
-    if (manager == nullptr || connection == nullptr) {
-        LOGE("UI session ability service or callback unavailable");
-        RetireSession();
-        return;
-    }
-    AAFwk::Want want;
-    want.SetElementName("com.ohos.sceneboard", "com.ohos.sceneboard.systemdialog");
-    auto connect = [&manager, &want, &connection, userId]() {
-        // Match the official three-argument ConnectAbility wrapper; keep proxy-side checks.
-        return manager->ConnectAbilityCommon(want, connection, nullptr,
-            AppExecFwk::ExtensionAbilityType::SERVICE, userId, false, 0, 0);
-    };
-    int32_t result = connect();
-    if (result != ERR_OK) {
-        want.SetElementName("com.ohos.systemui", "com.ohos.systemui.dialog");
-        result = connect();
-    }
-    if (result != ERR_OK) {
-        LOGE("UI session connect failed: %{public}d", result);
-        RetireSession();
-        return;
-    }
-    // CloseSession records a pending close request while connecting. The completion
-    // callback disconnects the session after AbilityManager establishes the connection.
-}
-
-int32_t DmDialogManager::DisconnectSession()
-{
-    sptr<AAFwk::IAbilityConnection> connection;
-    {
-        std::lock_guard<ffrt::mutex> lock(mutex_);
-        if (sessionDisconnecting_ || !sessionRequested_ || g_remoteObject == nullptr) {
-            return ERR_OK;
-        }
-        sessionDisconnecting_ = true;
-        connection = dialogConnectionCallback_;
-    }
-    auto manager = GetSessionAbilityManager();
-    if (manager == nullptr || connection == nullptr) {
-        LOGE("UI session cannot disconnect; retaining resources");
-        std::lock_guard<ffrt::mutex> lock(mutex_);
-        sessionDisconnecting_ = false;
-        return -1;
-    }
-    int32_t result = manager->DisconnectAbility(connection);
-    if (result != ERR_OK) {
-        LOGE("UI session disconnect failed: %{public}d; retaining resources", result);
-        std::lock_guard<ffrt::mutex> lock(mutex_);
-        sessionDisconnecting_ = false;
-    }
-    return result;
-}
-
-int32_t DmDialogManager::CloseSession()
-{
-    sptr<IRemoteObject> remote;
-    bool requested;
-    {
-        std::lock_guard<ffrt::mutex> lock(mutex_);
-        sessionClosing_ = true;
-        remote = g_remoteObject;
-        requested = sessionRequested_;
-    }
-    if (remote != nullptr) {
-        MessageParcel data;
-        MessageParcel reply;
-        MessageOption option;
-        int32_t result = remote->SendRequest(CLOSE_DIALOG_CMD_CODE, data, reply, option);
+        const sptr<AAFwk::IAbilityConnection> callback = connection;
+        const int32_t result = module->Api().disconnect(&callback);
         if (result != ERR_OK) {
-            LOGW("UI close request returned: %{public}d; waiting for disconnect", result);
+            LOGW("UI disconnect failed result=%{public}d", result);
         }
     }
-    if (!requested) {
-        RetireSession();
-        return ERR_OK;
-    }
-    return DisconnectSession();
-}
+    std::atomic<State> state{State::PENDING};
 
+private:
+    std::shared_ptr<UiModule> pendingModule_;
+};
 
-DmDialogManager::DmDialogManager()
-{
-    LOGI("constructor");
-}
+struct DmDialogManager::DialogSession {
+    int32_t userId;
+    bool hasPresentation;
+    sptr<DialogAbilityConnection> connection;
+    sptr<IRemoteObject> remote;
+};
 
-DmDialogManager::~DmDialogManager()
-{
-    LOGI("destructor");
-}
+DmDialogManager::DmDialogManager() = default;
+DmDialogManager::~DmDialogManager() = default;
+DM_IMPLEMENT_SINGLE_INSTANCE(DmDialogManager);
 
-void DmDialogManager::ConfigLocalInfo(JsonObject& jsonObject)
+void DmDialogManager::ConfigLocalInfo(const JsonObject &jsonObject)
 {
     if (IsBool(jsonObject, PARAM_KEY_IS_PROXY_BIND)) {
         isProxyBind_ = jsonObject[PARAM_KEY_IS_PROXY_BIND].Get<bool>();
@@ -226,8 +163,34 @@ void DmDialogManager::ConfigLocalInfo(JsonObject& jsonObject)
     }
 }
 
+void DmDialogManager::ResetDialogAttr()
+{
+    bundleName_.clear();
+    abilityName_.clear();
+    deviceName_.clear();
+    appOperationStr_.clear();
+    customDescriptionStr_.clear();
+    deviceType_ = -1;
+    hostPkgLabel_.clear();
+    isProxyBind_ = false;
+    isServiceBind_ = false;
+    serviceUserData_.clear();
+    title_.clear();
+    userId_ = -1;
+}
+
+bool DmDialogManager::PrepareDisplayLocked(uint64_t generation)
+{
+    if (generation != uiGeneration_) {
+        return false;
+    }
+    ClearDisconnectedSession();
+    return true;
+}
+
 void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
 {
+    const auto generation = uiGeneration_.load();
     std::string deviceName = "";
     std::string appOperationStr = "";
     std::string customDescriptionStr = "";
@@ -235,6 +198,9 @@ void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
     int32_t deviceType = -1;
     {
         std::lock_guard<ffrt::mutex> lock(mutex_);
+        if (!PrepareDisplayLocked(generation)) {
+            return;
+        }
         JsonObject jsonObject(param);
         if (!jsonObject.IsDiscarded()) {
             if (IsString(jsonObject, DmUiConstants::TAG_REQUESTER)) {
@@ -257,17 +223,18 @@ void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
 
         bundleName_ = DM_UI_BUNDLE_NAME;
         abilityName_ = CONFIRM_ABILITY_NAME;
-        deviceName_ = deviceName;
-        appOperationStr_ = appOperationStr;
-        customDescriptionStr_ = customDescriptionStr;
+        deviceName_ = std::move(deviceName);
+        appOperationStr_ = std::move(appOperationStr);
+        customDescriptionStr_ = std::move(customDescriptionStr);
         deviceType_ = deviceType;
-        hostPkgLabel_ = hostPkgLabel;
+        hostPkgLabel_ = std::move(hostPkgLabel);
+        DisplayLocked();
     }
-    ConnectExtension();
 }
 
 void DmDialogManager::ShowConfirmDialog(const std::string &param)
 {
+    const auto generation = uiGeneration_.load();
     std::string deviceName = "";
     std::string appOperationStr = "";
     std::string customDescriptionStr = "";
@@ -275,6 +242,9 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
     int32_t deviceType = -1;
     {
         std::lock_guard<ffrt::mutex> lock(mutex_);
+        if (!PrepareDisplayLocked(generation)) {
+            return;
+        }
         JsonObject jsonObject(param);
         if (!jsonObject.IsDiscarded()) {
             if (IsString(jsonObject, DmUiConstants::TAG_REQUESTER)) {
@@ -305,251 +275,242 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
 
         bundleName_ = DM_UI_BUNDLE_NAME;
         abilityName_ = CONFIRM_ABILITY_NAME;
-        deviceName_ = deviceName;
-        appOperationStr_ = appOperationStr;
-        customDescriptionStr_ = customDescriptionStr;
+        deviceName_ = std::move(deviceName);
+        appOperationStr_ = std::move(appOperationStr);
+        customDescriptionStr_ = std::move(customDescriptionStr);
         deviceType_ = deviceType;
-        hostPkgLabel_ = hostPkgLabel;
+        hostPkgLabel_ = std::move(hostPkgLabel);
+        DisplayLocked();
     }
-    ConnectExtension();
 }
 
 void DmDialogManager::ShowPinDialog(const std::string &param)
 {
-    LOGI("pinCode: %{public}s", GetAnonyString(param).c_str());
-    {
-        std::lock_guard<ffrt::mutex> lock(mutex_);
+    const auto generation = uiGeneration_.load();
+    ffrt::submit([this, generation, param]() {
+        std::lock_guard lock(mutex_);
+        if (!PrepareDisplayLocked(generation)) {
+            return;
+        }
         bundleName_ = DM_UI_BUNDLE_NAME;
         abilityName_ = PIN_ABILITY_NAME;
         pinCode_ = param;
-    }
-    if (managedSession_) {
-        if (sessionHost_.submit == nullptr) {
-            LOGE("PIN connection dispatcher unavailable");
-            return;
-        }
-        auto connect = [](void *context) {
-            if (context != nullptr) {
-                static_cast<DmDialogManager *>(context)->ConnectExtension();
-            }
-        };
-        if (sessionHost_.submit(sessionHost_.generation, connect, this) != ERR_OK) {
-            LOGW("PIN connection work was cancelled before dispatch");
-        }
-        return;
-    }
-    ffrt::submit([this]() { ConnectExtension(); },
-        ffrt::task_attr().name(CONNECT_PIN_DIALOG));
+        DisplayLocked();
+    },
+        ffrt::task_attr().name("pinDialog"));
 }
 
 void DmDialogManager::ShowInputDialog(const std::string &param)
 {
-    {
-        std::lock_guard<ffrt::mutex> lock(mutex_);
-        targetDeviceName_ = param;
-        bundleName_ = DM_UI_BUNDLE_NAME;
-        abilityName_ = INPUT_ABILITY_NAME;
+    const auto generation = uiGeneration_.load();
+    std::lock_guard lock(mutex_);
+    if (!PrepareDisplayLocked(generation)) {
+        return;
     }
-    ConnectExtension();
+    targetDeviceName_ = param;
+    bundleName_ = DM_UI_BUNDLE_NAME;
+    abilityName_ = INPUT_ABILITY_NAME;
+    DisplayLocked();
 }
 
 void DmDialogManager::CloseDialog()
 {
-    if (managedSession_) {
-        CloseSession();
-        return;
-    }
-    LOGI("In");
-    std::lock_guard<ffrt::mutex> lock(mutex_);
-    if (g_remoteObject == nullptr) {
-        LOGW("g_remoteObject is nullptr");
-        isCloseDialog_.store(true);
-        return;
-    }
-    MessageParcel data;
-    MessageParcel reply;
-    MessageOption option;
-    int32_t ret = g_remoteObject->SendRequest(CLOSE_DIALOG_CMD_CODE, data, reply, option);
-    if (ret != ERR_OK) {
-        LOGE("close dm dialog is failed: %{public}d", ret);
-        return;
+    std::lock_guard lock(mutex_);
+    ClearDisconnectedSession();
+    if (session_) {
+        ClosePresentation(*session_);
     }
 }
 
-//LCOV_EXCL_START
-void DmDialogManager::ConnectExtension()
+void DmDialogManager::Finish()
 {
-    if (managedSession_) {
-        ConnectSessionExtension();
+    std::lock_guard lock(mutex_);
+    ReleaseModule();
+}
+
+void DmDialogManager::ReleaseModule()
+{
+    DisconnectSession();
+    ResetDialogAttr();
+    module_.reset();
+    // Requests submitted before this release must not reopen the UI module.
+    ++uiGeneration_;
+}
+
+void DmDialogManager::OnConnected(const sptr<DialogAbilityConnection> &connection,
+    const sptr<IRemoteObject> &remote, int32_t result)
+{
+    std::lock_guard lock(mutex_);
+    auto pendingModule = connection->TakePendingModule();
+    if (connection->state == DialogAbilityConnection::State::DISCONNECTED) {
         return;
     }
-    LOGI("start.");
-    isCloseDialog_.store(false);
-    if (isConnectSystemUI_.load() && dialogConnectionCallback_ != nullptr && g_remoteObject != nullptr) {
-        AppExecFwk::ElementName element;
-        OnAbilityConnectDone(element, g_remoteObject, userId_);
-        LOGI("dialog has been show.");
-        return;
-    }
-    AAFwk::Want want;
-    std::string bundleName = "com.ohos.sceneboard";
-    std::string abilityName = "com.ohos.sceneboard.systemdialog";
-    want.SetElementName(bundleName, abilityName);
-    auto abilityManager = AAFwk::AbilityManagerClient::GetInstance();
-    if (abilityManager == nullptr) {
-        LOGE("AbilityManagerClient is nullptr");
-        return;
-    }
-    std::lock_guard<ffrt::mutex> lock(mutex_);
-    if (dialogConnectionCallback_ == nullptr) {
-        dialogConnectionCallback_ = new (std::nothrow) DialogAbilityConnection();
-    }
-    if (dialogConnectionCallback_ == nullptr) {
-        LOGE("create dialogConnectionCallback_ failed.");
-        return;
-    }
-    LOGI("abilityManager ConnectAbility begin.");
-    auto ret = abilityManager->ConnectAbility(want, dialogConnectionCallback_, userId_);
-    if (ret != ERR_OK) {
-        LOGE("ConnectExtensionAbility sceneboard failed.");
-        bundleName = "com.ohos.systemui";
-        abilityName = "com.ohos.systemui.dialog";
-        want.SetElementName(bundleName, abilityName);
-        ret = abilityManager->ConnectAbility(want, dialogConnectionCallback_, userId_);
-        if (ret != ERR_OK) {
-            LOGE("ConnectExtensionAbility systemui failed again.");
+    if (!session_ || session_->connection != connection) {
+        if (result == ERR_OK) {
+            DialogAbilityConnection::Disconnect(connection, pendingModule);
         }
+        return;
+    }
+    if (result != ERR_OK || remote == nullptr) {
+        LOGW("UI connect callback failed result=%{public}d", result);
+        if (result == ERR_OK) {
+            DialogAbilityConnection::Disconnect(connection, pendingModule);
+        }
+        session_.reset();
+        return;
+    }
+    session_->remote = remote;
+    if (session_->hasPresentation) {
+        ShowWindow();
     }
 }
-//LCOV_EXCL_STOP
 
-void DmDialogManager::OnAbilityConnectDone(
-    const AppExecFwk::ElementName& element, const sptr<IRemoteObject>& remoteObject, int resultCode)
+void DmDialogManager::OnDisconnected(const sptr<DialogAbilityConnection> &connection)
 {
-    LOGI("start");
-    if (managedSession_) {
-        if (remoteObject == nullptr || resultCode != ERR_OK) {
-            LOGE("UI connection completion failed: %{public}d", resultCode);
-            RetireSession();
+    std::lock_guard lock(mutex_);
+    if (session_ && session_->connection == connection) {
+        ClearDisconnectedSession();
+    }
+}
+
+void DmDialogManager::DisplayLocked()
+{
+    if (module_ == nullptr) {
+        module_ = UiModule::Load();
+        if (module_ == nullptr) {
             return;
         }
-        bool closing;
-        {
-            std::lock_guard<ffrt::mutex> lock(mutex_);
-            g_remoteObject = remoteObject;
-            isConnectSystemUI_.store(true);
-            closing = sessionClosing_;
-            if (!closing) {
-                SendMsgRequest(remoteObject);
+    }
+    if (session_ && session_->userId == userId_) {
+        const auto state = session_->connection->state.load();
+        if (state == DialogAbilityConnection::State::PENDING || state == DialogAbilityConnection::State::CONNECTED) {
+            session_->hasPresentation = true;
+            if (session_->remote != nullptr) {
+                ShowWindow();
             }
+            return;
         }
-        if (closing) {
-            DisconnectSession();
-        }
+    }
+
+    DisconnectSession();
+    sptr<DialogAbilityConnection> connection(new (std::nothrow) DialogAbilityConnection(module_));
+    if (connection == nullptr) {
         return;
     }
-    std::lock_guard<ffrt::mutex> lock(mutex_);
-    if (remoteObject == nullptr) {
-        LOGE("remoteObject is nullptr");
-        return;
+    session_ = std::make_unique<DialogSession>(DialogSession{userId_, true, connection, nullptr});
+    const sptr<AAFwk::IAbilityConnection> callback = connection;
+    int32_t result = module_->Api().connect(&callback, userId_);
+    if (result != ERR_OK) {
+        LOGE("UI connect failed result=%{public}d", result);
+        session_.reset();
     }
-    if (g_remoteObject == nullptr) {
-        g_remoteObject = remoteObject;
-    }
-    isConnectSystemUI_.store(true);
-    if (isCloseDialog_.load()) {
-        LOGW("isCloseDialog_  is true");
-        isCloseDialog_.store(false);
-        return;
-    }
-    SendMsgRequest(remoteObject);
 }
 
-void DmDialogManager::SendMsgRequest(const sptr<IRemoteObject>& remoteObject)
+int32_t DmDialogManager::SendDialogRequest(const DialogSession &session, uint32_t command) const
 {
-    if (remoteObject == nullptr) {
-        LOGE("UI message target unavailable");
-        return;
+    if (session.remote == nullptr) {
+        return UI_FAILURE;
     }
     MessageParcel data;
     MessageParcel reply;
     MessageOption option;
-    data.WriteInt32(MESSAGE_PARCEL_KEY_SIZE);
-    data.WriteString16(u"bundleName");
-    data.WriteString16(Str8ToStr16(bundleName_));
-    data.WriteString16(u"abilityName");
-    data.WriteString16(Str8ToStr16(abilityName_));
-    data.WriteString16(u"parameters");
-    JsonObject param;
-    param["ability.want.params.uiExtensionType"] = "sysDialog/common";
-    param["sysDialogZOrder"] = WINDOW_LEVEL_DEFAULT;
-    if (abilityName_ == INPUT_ABILITY_NAME) {
-        param["sysDialogZOrder"] = WINDOW_LEVEL_UPPER;
+    if (command == SHOW_DIALOG) {
+        JsonObject param;
+        param["ability.want.params.uiExtensionType"] = "sysDialog/common";
+        param["sysDialogZOrder"] = abilityName_ == INPUT_ABILITY_NAME ? WINDOW_LEVEL_UPPER : WINDOW_LEVEL_DEFAULT;
+        param["isProxyBind"] = isProxyBind_;
+        param["isServiceBind"] = isServiceBind_;
+        param["appUserData"] = appUserData_;
+        param["serviceUserData"] = serviceUserData_;
+        param["title"] = title_;
+        param["pinCode"] = pinCode_;
+        param["deviceName"] = deviceName_;
+        param["appOperationStr"] = appOperationStr_;
+        param["customDescriptionStr"] = customDescriptionStr_;
+        param["deviceType"] = deviceType_;
+        param[TAG_TARGET_DEVICE_NAME] = targetDeviceName_;
+        param[DmUiConstants::TAG_HOST_PKGLABEL] = hostPkgLabel_;
+        param["disableUpGesture"] = 1;
+        param["metaType"] = PROXY_DEFAULT;
+        if (!session.hasPresentation || !data.WriteInt32(PARCEL_PAIRS) || !data.WriteString16(u"bundleName") ||
+            !data.WriteString16(Str8ToStr16(bundleName_)) || !data.WriteString16(u"abilityName") ||
+            !data.WriteString16(Str8ToStr16(abilityName_)) || !data.WriteString16(u"parameters") ||
+            !data.WriteString16(Str8ToStr16(param.Dump()))) {
+            LOGE("UI show parcel write failed");
+            return UI_FAILURE;
+        }
     }
-    param["isProxyBind"] = isProxyBind_;
-    param["isServiceBind"] = isServiceBind_;
-    param["appUserData"] = appUserData_;
-    param["serviceUserData"] = serviceUserData_;
-    param["title"] = title_;
-    std::string pinCodeHash = GetAnonyString(Crypto::Sha256(pinCode_));
-    LOGI("OnAbilityConnectDone pinCodeHash: %{public}s", pinCodeHash.c_str());
-    param["pinCode"] = pinCode_;
-    param["deviceName"] = deviceName_;
-    param["appOperationStr"] = appOperationStr_;
-    param["customDescriptionStr"] = customDescriptionStr_;
-    param["deviceType"] = deviceType_;
-    param["serviceType"] = serviceType_;
-    param[TAG_TARGET_DEVICE_NAME] = targetDeviceName_;
-    param[DmUiConstants::TAG_HOST_PKGLABEL] = hostPkgLabel_;
-    param["disableUpGesture"] = 1;
-    param["metaType"] = PROXY_DEFAULT;
-    std::string paramStr = param.Dump();
-    data.WriteString16(Str8ToStr16(paramStr));
-    LOGI("show dm dialog is begin");
-    int32_t ret = remoteObject->SendRequest(SHOW_DIALOG_CMD_CODE, data, reply, option);
-    if (ret != ERR_OK) {
-        LOGE("show dm dialog is failed: %{public}d", ret);
-        return;
-    }
-    LOGI("show dm dialog is success");
+    return session.remote->SendRequest(command, data, reply, option);
 }
 
-void DmDialogManager::OnAbilityDisconnectDone(const AppExecFwk::ElementName& element, int resultCode)
+void DmDialogManager::ShowWindow()
 {
-    LOGI("start");
-    if (managedSession_) {
-        if (resultCode != ERR_OK && resultCode != DM_UI_TARGET_TERMINATED) {
-            LOGE("UI disconnect completion failed: %{public}d", resultCode);
-            return;
-        }
-        {
-            std::lock_guard<ffrt::mutex> lock(mutex_);
-            g_remoteObject = nullptr;
-            isConnectSystemUI_.store(false);
-            sessionRequested_ = false;
-            // A retiring session must not start another connection before the
-            // host observes retirement and drains the last active call.
-            sessionClosing_ = true;
-        }
-        RetireSession();
+    int32_t result = SendDialogRequest(*session_, SHOW_DIALOG);
+    if (result != ERR_OK) {
+        LOGE("UI show failed result=%{public}d", result);
+        DisconnectSession();
+        ResetDialogAttr();
+    }
+}
+
+void DmDialogManager::ClosePresentation(DialogSession &session)
+{
+    if (!session.hasPresentation) {
         return;
     }
-    std::lock_guard<ffrt::mutex> lock(mutex_);
-    g_remoteObject = nullptr;
-    isConnectSystemUI_.store(false);
-    isCloseDialog_.store(false);
+    session.hasPresentation = false;
+    if (session.remote == nullptr) {
+        return;
+    }
+    int32_t result = SendDialogRequest(session, CLOSE_DIALOG);
+    if (result != ERR_OK) {
+        LOGW("UI close failed result=%{public}d", result);
+    }
+}
+
+void DmDialogManager::ClearDisconnectedSession()
+{
+    if (session_ && session_->connection->state == DialogAbilityConnection::State::DISCONNECTED) {
+        session_.reset();
+        ResetDialogAttr();
+    }
+}
+
+void DmDialogManager::DisconnectSession()
+{
+    if (!session_) {
+        return;
+    }
+    auto closing = std::move(session_);
+    if (closing->connection->state == DialogAbilityConnection::State::DISCONNECTED) {
+        return;
+    }
+    if (closing->remote != nullptr) {
+        ClosePresentation(*closing);
+        DialogAbilityConnection::Disconnect(closing->connection, module_);
+    }
+    // A connection still being established is cleaned by its completion callback.
 }
 
 void DmDialogManager::DialogAbilityConnection::OnAbilityConnectDone(
-    const AppExecFwk::ElementName& element, const sptr<IRemoteObject>& remoteObject, int resultCode)
+    const AppExecFwk::ElementName &, const sptr<IRemoteObject> &remote, int32_t result)
 {
-    DmDialogManager::GetInstance().OnAbilityConnectDone(element, remoteObject, resultCode);
+    auto pending = State::PENDING;
+    const auto status = result == ERR_OK && remote != nullptr ? State::CONNECTED : State::CONNECT_FAILED;
+    if (!state.compare_exchange_strong(pending, status)) {
+        return;
+    }
+    // AbilityManager may deliver a callback while ConnectAbility is still on the stack.
+    ffrt::submit([connection = sptr<DialogAbilityConnection>(this), remote, result]() {
+        GetInstance().OnConnected(connection, remote, result);
+    });
 }
 
-void DmDialogManager::DialogAbilityConnection::OnAbilityDisconnectDone(
-    const AppExecFwk::ElementName& element, int resultCode)
+void DmDialogManager::DialogAbilityConnection::OnAbilityDisconnectDone(const AppExecFwk::ElementName &, int32_t)
 {
-    DmDialogManager::GetInstance().OnAbilityDisconnectDone(element, resultCode);
+    state = State::DISCONNECTED;
+    TakePendingModule();
+    ffrt::submit([connection = sptr<DialogAbilityConnection>(this)]() { GetInstance().OnDisconnected(connection); });
 }
-}
-}
+
+} // namespace OHOS::DistributedHardware
