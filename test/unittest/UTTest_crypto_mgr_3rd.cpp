@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-#include <cstring>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -106,7 +105,7 @@ HWTEST_F(CryptoMgr3rdTest, ProcessSessionKey_003, TestSize.Level1)
     EXPECT_EQ(ret, DM_OK);
     std::vector<uint8_t> result = cryptoMgr3rd_->GetSessionKey();
     EXPECT_EQ(result.size(), SESSION_KEY_LENGTH_16);
-    EXPECT_EQ(memcmp(result.data(), sessionKey.data(), sessionKey.size()), 0);
+    EXPECT_EQ(result, sessionKey);
 }
 
 /**
@@ -121,7 +120,7 @@ HWTEST_F(CryptoMgr3rdTest, ProcessSessionKey_004, TestSize.Level1)
     EXPECT_EQ(ret, DM_OK);
     std::vector<uint8_t> result = cryptoMgr3rd_->GetSessionKey();
     EXPECT_EQ(result.size(), SESSION_KEY_LENGTH_32);
-    EXPECT_EQ(memcmp(result.data(), sessionKey.data(), sessionKey.size()), 0);
+    EXPECT_EQ(result, sessionKey);
 }
 
 /**
@@ -167,7 +166,7 @@ HWTEST_F(CryptoMgr3rdTest, ProcessSessionKey_007, TestSize.Level1)
     EXPECT_EQ(secondRet, DM_OK);
     std::vector<uint8_t> result = cryptoMgr3rd_->GetSessionKey();
     EXPECT_EQ(result.size(), SESSION_KEY_LENGTH_32);
-    EXPECT_EQ(memcmp(result.data(), secondKey.data(), secondKey.size()), 0);
+    EXPECT_EQ(result, secondKey);
 }
 
 /**
@@ -451,10 +450,12 @@ HWTEST_F(CryptoMgr3rdTest, CryptoMgr3rd_IndependentInstance_001, TestSize.Level1
     std::vector<uint8_t> secondKey(SESSION_KEY_LENGTH_32, 0x02);
     EXPECT_EQ(firstMgr->ProcessSessionKey(firstKey.data(), firstKey.size()), DM_OK);
     EXPECT_EQ(secondMgr->ProcessSessionKey(secondKey.data(), secondKey.size()), DM_OK);
-    EXPECT_EQ(firstMgr->GetSessionKey().size(), SESSION_KEY_LENGTH_32);
-    EXPECT_EQ(secondMgr->GetSessionKey().size(), SESSION_KEY_LENGTH_32);
-    EXPECT_EQ(memcmp(firstMgr->GetSessionKey().data(), firstKey.data(), firstKey.size()), 0);
-    EXPECT_EQ(memcmp(secondMgr->GetSessionKey().data(), secondKey.data(), secondKey.size()), 0);
+    std::vector<uint8_t> firstResult = firstMgr->GetSessionKey();
+    std::vector<uint8_t> secondResult = secondMgr->GetSessionKey();
+    EXPECT_EQ(firstResult.size(), SESSION_KEY_LENGTH_32);
+    EXPECT_EQ(secondResult.size(), SESSION_KEY_LENGTH_32);
+    EXPECT_EQ(firstResult, firstKey);
+    EXPECT_EQ(secondResult, secondKey);
     firstMgr->ClearSessionKey();
     EXPECT_TRUE(firstMgr->GetSessionKey().empty());
     EXPECT_FALSE(secondMgr->GetSessionKey().empty());

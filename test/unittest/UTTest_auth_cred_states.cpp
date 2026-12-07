@@ -81,6 +81,9 @@ void AuthCredStatesTest::SetUp()
 
 void AuthCredStatesTest::TearDown()
 {
+    if (context_ != nullptr && context_->authStateMachine != nullptr) {
+        context_->authStateMachine->Stop();
+    }
     context_ = nullptr;
 }
 
@@ -676,8 +679,9 @@ HWTEST_F(AuthCredStatesTest, AuthCredSinkFinishState_Action_003, TestSize.Level1
 HWTEST_F(AuthCredStatesTest, AuthCredSinkFinishState_Action_004, TestSize.Level1)
 {
     context_->reason = ERR_DM_FAILED;
-    context_->sessionKeyReceived.store(true);
-    context_->authStateMachine = std::make_shared<DmAuthStateMachineCred>(context_);
+    context_->sessionKeyReceived.store(false);
+    context_->state = static_cast<int32_t>(DmAuthStateType::CRED_SINK_CREDENTIAL_AUTH_NEGOTIATE_STATE);
+    context_->authStateMachine = nullptr;
     AuthCredSinkFinishState sinkFinishState;
     int32_t ret = sinkFinishState.Action(context_);
     EXPECT_EQ(ret, DM_OK);
