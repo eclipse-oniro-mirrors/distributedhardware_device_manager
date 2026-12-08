@@ -118,7 +118,7 @@ FuncType DMLibraryManager::GetFunction(const std::string& libraryPath, const std
         std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
     bool expected = false;
     if (libInfo->isLibTimerBegin.compare_exchange_strong(expected, true,
-            std::memory_order_acq_rel, std::memory_order_acquire)) {
+        std::memory_order_acq_rel, std::memory_order_acquire)) {
         libInfo->libTimer->StartTimer(libraryPath, LIB_UNLOAD_TRIGGER_FREE_TIMESPAN, [this] (std::string libPath) {
             DMLibraryManager::DoUnloadLib(libPath);
         });

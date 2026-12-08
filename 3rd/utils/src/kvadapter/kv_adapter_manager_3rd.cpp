@@ -82,7 +82,7 @@ int32_t KVAdapterManager3rd::Get(const std::string &key, std::string &value)
 }
 
 int32_t KVAdapterManager3rd::GetAllByPrefix(const std::string &prefix,
-                                          std::map<std::string, std::string> &acls)
+                                            std::map<std::string, std::string> &acls)
 {
     CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
     return kvAdapter_->GetAllByPrefix(prefix, acls);
