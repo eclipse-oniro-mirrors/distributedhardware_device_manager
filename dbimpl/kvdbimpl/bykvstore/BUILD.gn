@@ -17,7 +17,11 @@ if (!defined(ohos_lite)) {
 
 import("//foundation/distributedhardware/device_manager/device_manager.gni")
 
-if (!defined(ohos_lite)) {
+if (defined(ohos_lite) || !device_manager_capability) {
+  group("dmdb_kvstore") {
+    deps = []
+  }
+} else {
   config("devicemanagerkvstore_config") {
     include_dirs = [
       "include",
