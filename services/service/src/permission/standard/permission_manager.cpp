@@ -34,6 +34,9 @@ constexpr const char* DM_DISTRIBUTED_DATASYNC_PERMISSION = "ohos.permission.DIST
 constexpr const char* DM_MONITOR_DEVICE_NETWORK_STATE_PERMISSION = "ohos.permission.MONITOR_DEVICE_NETWORK_STATE";
 constexpr const char* ACCESS_UDID = "ohos.permission.sec.ACCESS_UDID";
 
+constexpr const char* FILE_SHARE_SA_NAME = "FileShareService";
+constexpr const char* FILE_SHARE_SA_PROCESS_NAME = "file_share_service";
+
 constexpr const static char* SYSTEM_SA_WHITE_LIST[] = {
     "Samgr_Networking",
     "ohos.distributeddata.service",
@@ -46,6 +49,7 @@ constexpr const static char* SYSTEM_SA_WHITE_LIST[] = {
     "audio_manager_service",
     "hmos.collaborationfwk.deviceDetect",
     "ohos.companiondeviceauth",
+    FILE_SHARE_SA_NAME,
 };
 constexpr int32_t SYSTEM_SA_WHITE_LIST_NUM = std::size(SYSTEM_SA_WHITE_LIST);
 
@@ -149,6 +153,15 @@ bool PermissionManager::CheckWhiteListSystemSA(const std::string &pkgName)
         }
         ATokenTypeEnum tokenTypeFlag = AccessTokenKit::GetTokenTypeFlag(tokenCaller);
         if (tokenTypeFlag == ATokenTypeEnum::TOKEN_NATIVE) {
+            if (pkgName == FILE_SHARE_SA_NAME) {
+                // Bind the file share SA name to its real process, so any native SA cannot claim it.
+                std::string processName;
+                if (GetCallerProcessName(processName) != DM_OK || processName != FILE_SHARE_SA_PROCESS_NAME) {
+                    LOGE("file share caller process check failed, process name %{public}s.",
+                        GetAnonyString(processName).c_str());
+                    return false;
+                }
+            }
             return true;
         }
         LOGE("callser not SA pkgName %{public}s.", GetAnonyString(pkgName).c_str());

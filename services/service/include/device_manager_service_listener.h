@@ -57,6 +57,8 @@ public:
 
     void OnUiCall(const ProcessInfo &processInfo, std::string &paramJson) override;
 
+    void OnUiCallByPkgName(const std::string &pkgName, std::string &paramJson) override;
+
     void OnCredentialResult(const ProcessInfo &processInfo, int32_t action, const std::string &resultInfo) override;
 
     DM_EXPORT void OnBindResult(const ProcessInfo &processInfo,

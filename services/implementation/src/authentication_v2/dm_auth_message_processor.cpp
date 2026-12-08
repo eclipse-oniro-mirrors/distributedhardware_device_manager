@@ -50,6 +50,7 @@ const char* TAG_TRANSMIT_CREDENTIAL_ID = "transmitCredentialId";
 const char* TAG_CONFIRM_OPERATION_V2 = "confirmOperation";
 const char* TAG_AUTH_TYPE_LIST = "authTypeList";
 const char* TAG_CURRENT_AUTH_TYPE_IDX = "currentAuthTypeIdx";
+constexpr size_t MAX_FILE_INFO_LENGTH = 1024 * 1024;
 
 // IS interface input parameter json format string key
 const char* TAG_METHOD = "method";
@@ -121,6 +122,8 @@ const char* TAG_SERVICE_NAME = "serviceName";
 const char* TAG_SERVICE_DISPLAY_NAME = "serviceDisplayName";
 const char* TAG_NCM_BIND_TARGET = "ncm_bind_target";
 constexpr const char* TAG_CUSTOM_DESCRIPTION = "CUSTOMDESC";
+constexpr const char* TAG_APP_OPERATION = "APPOPERATION";
+constexpr const char* TAG_FILE_INFO = "FILEINFO";
 
 const char* TAG_SERVICE_INFOS = "serviceInfos";
 const char* SERVICEINFO_USER_ID = "userId";
@@ -2355,6 +2358,17 @@ int32_t DmAuthMessageProcessor::ParseMessageReqUserConfirm(const JsonObject &jso
     if (IsString(json, TAG_CUSTOM_DESCRIPTION)) {
         context->customData = json[TAG_CUSTOM_DESCRIPTION].Get<std::string>();
     }
+    if (IsString(json, TAG_APP_OPERATION)) {
+        context->appOperation = json[TAG_APP_OPERATION].Get<std::string>();
+    }
+    if (IsString(json, TAG_FILE_INFO)) {
+        std::string fileInfo = json[TAG_FILE_INFO].Get<std::string>();
+        if (fileInfo.size() > MAX_FILE_INFO_LENGTH) {
+            LOGE("file info too long, size %{public}zu.", fileInfo.size());
+        } else {
+            context->fileInfo = std::move(fileInfo);
+        }
+    }
     ParseMessageProxyReqUserConfirm(json, context);
     context->authStateMachine->TransitionTo(std::make_shared<AuthSinkConfirmState>());
     return DM_OK;
@@ -2521,6 +2535,8 @@ int32_t DmAuthMessageProcessor::CreateMessageReqUserConfirm(std::shared_ptr<DmAu
     json[TAG_DEVICE_NAME] = context->accesser.deviceName;
     json[TAG_EXTRA_INFO] = context->accesser.extraInfo;
     json[TAG_CUSTOM_DESCRIPTION] = context->customData;
+    json[TAG_APP_OPERATION] = context->appOperation;
+    json[TAG_FILE_INFO] = context->fileInfo;
     CreateMessageProxyReqUserConfirm(context, json);
     return DM_OK;
 }
@@ -2712,7 +2728,7 @@ std::string DmAuthMessageProcessor::Base64Decode(std::string &inputStr)
         LOGE("mbedtls_base64_decode failed");
         return "";
     }
-    return std::string(reinterpret_cast<const char*>(buffer.data()), decodedLen); // 无需终止符
+    return std::string(reinterpret_cast<const char*>(buffer.data()), decodedLen);
 }
 
 int32_t DmAuthMessageProcessor::EncryptSyncMessage(std::shared_ptr<DmAuthContext> &context, DmAccess &accessSide,

@@ -46,6 +46,8 @@ namespace DistributedHardware {
 
 constexpr const char* TAG_CRED_ID = "credId";
 constexpr const char* TAG_CUSTOM_DESCRIPTION = "CUSTOMDESC";
+constexpr const char* TAG_APP_OPERATION = "APPOPERATION";
+constexpr const char* TAG_FILE_INFO = "FILEINFO";
 constexpr const char* TAG_LOCAL_DEVICE_TYPE = "LOCALDEVICETYPE";
 constexpr const char* TAG_REQUESTER = "REQUESTER";
 constexpr const char* UNVALID_CREDTID = "invalidCredId";
@@ -915,6 +917,8 @@ int32_t AuthSinkConfirmState::ShowDeviceBindConfigDialog(std::shared_ptr<DmAuthC
     jsonObj[TAG_REQUESTER] = context->accesser.deviceName;
     jsonObj[TAG_USER_ID] = context->accessee.userId;    // Reserved
     jsonObj[TAG_HOST_PKGLABEL] = context->pkgLabel;
+    jsonObj[TAG_APP_OPERATION] = context->appOperation;
+    jsonObj[TAG_FILE_INFO] = context->fileInfo;
     GetBundleLabel(context);
     CreateProxyData(context, jsonObj);
     const std::string params = jsonObj.Dump();

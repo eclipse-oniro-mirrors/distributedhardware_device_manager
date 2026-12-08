@@ -213,6 +213,12 @@ public:
     virtual bool CheckScreenLockAndWakeUp(int32_t displayId) { return false; }
     virtual int32_t SubscribeScreenState(int32_t displayId) { return 0; }
     virtual void UnsubscribeScreenState() {}
+    /**
+     * @tc.name: IDeviceManagerServiceListener::OnUiCallByPkgName
+     * @tc.desc: Fa Call of the DeviceManager Service Listener by pkgName
+     * @tc.type: FUNC
+     */
+    virtual void OnUiCallByPkgName(const std::string &, std::string &) {}
 };
 } // namespace DistributedHardware
 } // namespace OHOS

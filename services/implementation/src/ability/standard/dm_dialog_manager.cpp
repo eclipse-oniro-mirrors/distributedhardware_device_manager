@@ -38,7 +38,9 @@ constexpr int32_t WINDOW_LEVEL_DEFAULT = 1;
 constexpr int32_t PROXY_DEFAULT = 11;
 constexpr const char* CONNECT_PIN_DIALOG = "pinDialog";
 constexpr const char* DM_UI_BUNDLE_NAME = "com.ohos.devicemanagerui";
+constexpr const char* SHARE_UI_BUNDLE_NAME = "com.ohos.oneconnect.share";
 constexpr const char* CONFIRM_ABILITY_NAME = "com.ohos.devicemanagerui.ConfirmUIExtAbility";
+constexpr const char* SHARE_CONFIRM_ABILITY_NAME = "com.ohos.oneconnect.share.ConfirmUIExtAbility";
 constexpr const char* PIN_ABILITY_NAME = "com.ohos.devicemanagerui.PincodeUIExtAbility";
 constexpr const char* TAG_SERVICE_TYPE = "serviceType";
 constexpr const char* INPUT_ABILITY_NAME = "com.ohos.devicemanagerui.InputUIExtAbility";
@@ -272,6 +274,7 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
     std::string appOperationStr = "";
     std::string customDescriptionStr = "";
     std::string hostPkgLabel = "";
+    std::string fileInfoStr = "";
     int32_t deviceType = -1;
     {
         std::lock_guard<ffrt::mutex> lock(mutex_);
@@ -292,6 +295,9 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
             if (IsString(jsonObject, DmUiConstants::TAG_HOST_PKGLABEL)) {
                 hostPkgLabel = jsonObject[DmUiConstants::TAG_HOST_PKGLABEL].Get<std::string>();
             }
+            if (IsString(jsonObject, DmUiConstants::TAG_FILE_INFO)) {
+                fileInfoStr = jsonObject[DmUiConstants::TAG_FILE_INFO].Get<std::string>();
+            }
             if (IsBool(jsonObject, PARAM_KEY_IS_PROXY_BIND)) {
                 isProxyBind_ = jsonObject[PARAM_KEY_IS_PROXY_BIND].Get<bool>();
             }
@@ -303,8 +309,14 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
             }
         }
 
-        bundleName_ = DM_UI_BUNDLE_NAME;
-        abilityName_ = CONFIRM_ABILITY_NAME;
+        fileInfoStr_ = fileInfoStr;
+        if (fileInfoStr_.empty()) {
+            bundleName_ = DM_UI_BUNDLE_NAME;
+            abilityName_ = CONFIRM_ABILITY_NAME;
+        } else {
+            bundleName_ = SHARE_UI_BUNDLE_NAME;
+            abilityName_ = SHARE_CONFIRM_ABILITY_NAME;
+        }
         deviceName_ = deviceName;
         appOperationStr_ = appOperationStr;
         customDescriptionStr_ = customDescriptionStr;
@@ -494,6 +506,7 @@ void DmDialogManager::SendMsgRequest(const sptr<IRemoteObject>& remoteObject)
     std::string pinCodeHash = GetAnonyString(Crypto::Sha256(pinCode_));
     LOGI("OnAbilityConnectDone pinCodeHash: %{public}s", pinCodeHash.c_str());
     param["pinCode"] = pinCode_;
+    param["fileInfo"] = fileInfoStr_;
     param["deviceName"] = deviceName_;
     param["appOperationStr"] = appOperationStr_;
     param["customDescriptionStr"] = customDescriptionStr_;

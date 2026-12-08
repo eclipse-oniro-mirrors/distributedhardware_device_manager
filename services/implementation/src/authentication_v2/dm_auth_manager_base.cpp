@@ -63,6 +63,7 @@ const char* TAG_PROXY_CONTEXT_ID = "proxyContextId";
 const char* TAG_IS_NEED_AUTHENTICATE = "isNeedAuthenticate";
 const char* APP_OPERATION_KEY = "appOperation";
 const char* TARGET_PKG_NAME_KEY = "targetPkgName";
+const char* FILE_INFO_KEY = "fileInfo";
 const char* CUSTOM_DESCRIPTION_KEY = "customDescription";
 const char* CANCEL_DISPLAY_KEY = "cancelPinCodeDisplay";
 const char* BUNDLE_NAME_KEY = "bundleName";

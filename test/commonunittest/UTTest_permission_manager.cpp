@@ -475,6 +475,32 @@ HWTEST_F(PermissionManagerTest, CheckWhiteListSystemSA_202, testing::ext::TestSi
     ASSERT_TRUE(ret);
 }
 
+/* FileShareService is only accepted when the caller token belongs to the
+ * file_share_service native process, so other native SAs cannot claim it. */
+HWTEST_F(PermissionManagerTest, CheckWhiteListSystemSA_301, testing::ext::TestSize.Level1)
+{
+    NativeTokenInfo nativeInfo;
+    nativeInfo.processName = "file_share_service";
+    EXPECT_CALL(*ipcSkeletonMock_, GetCallingTokenID()).WillRepeatedly(Return(10));
+    EXPECT_CALL(*accessTokenKitMock_, GetTokenTypeFlag(_)).WillRepeatedly(Return(ATokenTypeEnum::TOKEN_NATIVE));
+    EXPECT_CALL(*accessTokenKitMock_, GetNativeTokenInfo(_, _))
+        .WillOnce(DoAll(SetArgReferee<1>(nativeInfo), Return(0)));
+    bool ret = PermissionManager::GetInstance().CheckWhiteListSystemSA("FileShareService");
+    ASSERT_TRUE(ret);
+}
+
+HWTEST_F(PermissionManagerTest, CheckWhiteListSystemSA_302, testing::ext::TestSize.Level1)
+{
+    NativeTokenInfo nativeInfo;
+    nativeInfo.processName = "other_native_service";
+    EXPECT_CALL(*ipcSkeletonMock_, GetCallingTokenID()).WillRepeatedly(Return(10));
+    EXPECT_CALL(*accessTokenKitMock_, GetTokenTypeFlag(_)).WillRepeatedly(Return(ATokenTypeEnum::TOKEN_NATIVE));
+    EXPECT_CALL(*accessTokenKitMock_, GetNativeTokenInfo(_, _))
+        .WillOnce(DoAll(SetArgReferee<1>(nativeInfo), Return(0)));
+    bool ret = PermissionManager::GetInstance().CheckWhiteListSystemSA("FileShareService");
+    ASSERT_FALSE(ret);
+}
+
 /* GetCallerProcessName TOKEN_NATIVE success: processName out-param is filled via
  * std::move(tokenInfo.processName), verified by reading it back. */
 HWTEST_F(PermissionManagerTest, GetCallerProcessName_003, testing::ext::TestSize.Level1)

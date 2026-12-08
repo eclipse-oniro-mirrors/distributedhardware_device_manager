@@ -61,6 +61,7 @@ extern const char* TAG_PROXY_CONTEXT_ID;
 extern const char* TAG_IS_NEED_AUTHENTICATE;
 extern const char* APP_OPERATION_KEY;
 extern const char* TARGET_PKG_NAME_KEY;
+extern const char* FILE_INFO_KEY;
 extern const char* CUSTOM_DESCRIPTION_KEY;
 extern const char* CANCEL_DISPLAY_KEY;
 extern const char* BUNDLE_NAME_KEY;

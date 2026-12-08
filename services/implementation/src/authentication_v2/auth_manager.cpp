@@ -39,6 +39,8 @@
 #include "dm_auth_message_processor.h"
 #include "dm_auth_state.h"
 #include "json_object.h"
+#include "ability_manager_client.h"
+#include "extension_ability_info.h"
 
 #ifdef SUPPORT_MSDP
 #include "spatial_awareness_mgr_client.h"
@@ -60,6 +62,9 @@ constexpr const char* NO_NEED_JOIN_LNN = "1";
 const char* DM_REJECT_KEY = "business_id_cast+_reject_event";
 const char* DM_AUTH_DIALOG_REJECT = "is_auth_dialog_reject";
 const char* DM_TIMESTAMP = "timestamp";
+const char* DM_FILE_SHARE_SINK_BUNDLE = "com.ohos.oneconnect.share";
+const char* DM_FILE_SHARE_SINK_ABILITY = "ServiceExtAbility";
+constexpr size_t MAX_FILE_INFO_LENGTH = 1024 * 1024;
 const char* TAG_NCM_BIND_TARGET = "ncm_bind_target";
 constexpr const char* TAG_NCM_BIND_TARGET_TRUE = "1";
 int32_t GetCloseSessionDelaySeconds(std::string &delaySecondsStr)
@@ -113,6 +118,35 @@ std::string GetBundleLabel(const std::string &bundleName)
     return resourceInfo.label;
 }
 //LCOV_EXCL_STOP
+
+bool IsFileShareSinkInstalled()
+{
+    auto samgr = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
+    if (samgr == nullptr) {
+        LOGE("Get system ability manager failed.");
+        return false;
+    }
+    sptr<IRemoteObject> object = samgr->GetSystemAbility(BUNDLE_MGR_SERVICE_SYS_ABILITY_ID);
+    if (object == nullptr) {
+        LOGE("Get bundle manager service failed.");
+        return false;
+    }
+    sptr<AppExecFwk::IBundleMgr> bms = iface_cast<AppExecFwk::IBundleMgr>(object);
+    if (bms == nullptr) {
+        LOGE("Bundle manager service is null.");
+        return false;
+    }
+    auto bundleResourceProxy = bms->GetBundleResourceProxy();
+    if (bundleResourceProxy == nullptr) {
+        LOGE("Get bundle resource proxy failed.");
+        return false;
+    }
+    AppExecFwk::BundleResourceInfo resourceInfo;
+    int32_t ret = bundleResourceProxy->GetBundleResourceInfo(DM_FILE_SHARE_SINK_BUNDLE,
+        static_cast<uint32_t>(AppExecFwk::ResourceFlag::GET_RESOURCE_INFO_ALL), resourceInfo);
+    return ret == ERR_OK;
+}
+
 std::string ParseExtraFromMap(const std::map<std::string, std::string> &bindParam)
 {
     auto iter = bindParam.find(PARAM_KEY_BIND_EXTRA_DATA);
@@ -480,6 +514,14 @@ void AuthManager::ParseJsonObject(const JsonObject &jsonObject)
         }
         if (jsonObject[TAG_APP_THUMBNAIL2].IsString()) {
             context_->appThumbnail = jsonObject[TAG_APP_THUMBNAIL2].Get<std::string>();
+        }
+    }
+    if (IsString(jsonObject, FILE_INFO_KEY)) {
+        std::string fileInfo = jsonObject[FILE_INFO_KEY].Get<std::string>();
+        if (fileInfo.size() > MAX_FILE_INFO_LENGTH) {
+            LOGE("file info too long, size %{public}zu.", fileInfo.size());
+        } else {
+            context_->fileInfo = std::move(fileInfo);
         }
     }
     ParseAccessJsonObject(jsonObject);
@@ -978,6 +1020,45 @@ int32_t AuthSinkManager::OnUserOperation(int32_t action, const std::string &para
             context_->authStateMachine->NotifyEventFinish(DmEventType::ON_USER_OPERATION);
             if (!context_->businessId.empty()) {
                 HandleBusinessEvents(context_->businessId, action);
+            }
+            {
+                bool isFileShareSession = context_->accessee.pkgName == DM_FILE_SHARE_SINK_BUNDLE ||
+                    context_->accessee.bundleName == DM_FILE_SHARE_SINK_BUNDLE;
+                if (action != USER_OPERATION_TYPE_CANCEL_AUTH && !context_->fileInfo.empty() &&
+                    isFileShareSession && IsFileShareSinkInstalled()) {
+                    int32_t userId = INVALID_USERID;
+                    MultipleUserConnector::GetCallerUserId(userId);
+                    if (userId <= 0) {
+                        userId = AAFwk::DEFAULT_INVAL_VALUE;
+                    }
+                    // SinkModel, which shows the transfer progress and opens the viewer, only runs in the app
+                    // main process.
+                    AAFwk::Want want;
+                    want.SetElementName(DM_FILE_SHARE_SINK_BUNDLE, DM_FILE_SHARE_SINK_ABILITY);
+                    ErrCode ret = AAFwk::AbilityManagerClient::GetInstance()->StartExtensionAbility(
+                        want, nullptr, userId, AppExecFwk::ExtensionAbilityType::SERVICE);
+                    if (ret != ERR_OK) {
+                        LOGE("start file share sink service failed, ret %{public}d, userId %{public}d.", ret, userId);
+                    } else {
+                        LOGI("start file share sink service success, userId %{public}d.", userId);
+                        // SinkModel starts a new receive task only on an ONLINE(0) notification; drop the cached
+                        // online state of the sink app so the device-online event of this auth session is sent as
+                        // ONLINE instead of INFO_CHANGED, which the sink app ignores.
+                        if (context_->listener != nullptr) {
+                            std::set<ProcessInfo> onlineProcess = context_->listener->GetAlreadyOnlineProcess();
+                            for (const auto &item : onlineProcess) {
+                                if (item.pkgName == DM_FILE_SHARE_SINK_BUNDLE &&
+                                    (userId <= 0 || item.userId == userId)) {
+                                    context_->listener->OnProcessRemove(item);
+                                    LOGI("reset sink app online state, user %{public}d.", item.userId);
+                                }
+                            }
+                        }
+                    }
+                } else if (action != USER_OPERATION_TYPE_CANCEL_AUTH && !context_->fileInfo.empty() &&
+                    isFileShareSession) {
+                    LOGE("file share sink app is not installed.");
+                }
             }
             break;
         case USER_OPERATION_TYPE_AUTH_CONFIRM_TIMEOUT:

@@ -65,6 +65,7 @@ const char* IS_NEED_JOIN_LNN = "IsNeedJoinLnn";
 constexpr const char* NEED_JOIN_LNN = "0";
 constexpr const char* NO_NEED_JOIN_LNN = "1";
 constexpr const char* PUT_SESSION_KEY_ASYNC_TASK = "PutSessionKeyAsyncTask";
+constexpr size_t MAX_FILE_INFO_LENGTH = 1024 * 1024;
 
 // clone task timeout map
 const std::map<std::string, int32_t> TASK_TIME_OUT_MAP = {
@@ -271,6 +272,14 @@ void DmAuthManager::ParseJsonObject(JsonObject &jsonObject)
             }
             if (IsString(jsonObject, TAG_APP_THUMBNAIL2)) {
                 authRequestContext_->appThumbnail = jsonObject[TAG_APP_THUMBNAIL2].Get<std::string>();
+            }
+        }
+        if (IsString(jsonObject, FILE_INFO_KEY)) {
+            std::string fileInfo = jsonObject[FILE_INFO_KEY].Get<std::string>();
+            if (fileInfo.size() > MAX_FILE_INFO_LENGTH) {
+                LOGE("file info too long, size %{public}zu.", fileInfo.size());
+            } else {
+                authRequestContext_->fileInfo = std::move(fileInfo);
             }
         }
         authRequestContext_->closeSessionDelaySeconds = 0;
@@ -820,6 +829,7 @@ void DmAuthManager::OnMemberJoin(int64_t requestId, int32_t status, int32_t oper
                 authResponseContext_->isFinish = false;
                 authResponseContext_->reply = ERR_DM_BIND_PIN_CODE_ERROR;
                 authResponseContext_->state = AuthState::AUTH_RESPONSE_SHOW;
+                authUiStateMgr_->UpdateUiState(DmUiStateMsg::MSG_PIN_CODE_ERROR);
                 isFinishOfLocal_ = false;
                 authResponseState_->TransitionTo(std::make_shared<AuthResponseFinishState>());
             }
@@ -1520,6 +1530,15 @@ void DmAuthManager::SinkAuthenticateFinish()
         std::string message = authMessageProcessor_->CreateSimpleMessage(MSG_TYPE_REQ_AUTH_TERMINATE);
         softbusConnector_->GetSoftbusSession()->SendData(authResponseContext_->sessionId, message);
     }
+    if (authResponseContext_->reply == ERR_DM_BIND_USER_CANCEL_ERROR) {
+        authUiStateMgr_->UpdateUiState(DmUiStateMsg::MSG_CANCEL_PIN_CODE_INPUT);
+    }
+    if (authResponseContext_->reply == ERR_DM_BIND_USER_CANCEL_PIN_CODE_DISPLAY) {
+        authUiStateMgr_->UpdateUiState(DmUiStateMsg::MSG_SINK_CANCEL_AUTH);
+    }
+    if (authResponseContext_->reply == ERR_DM_TIME_OUT) {
+        authUiStateMgr_->UpdateUiState(DmUiStateMsg::MSG_PIN_CODE_ERROR);
+    }
     authResponseState_ = nullptr;
     authTimes_ = 0;
 }
@@ -1899,6 +1918,7 @@ void DmAuthManager::ShowConfigDialog()
     jsonObj[TARGET_PKG_NAME_KEY] = authResponseContext_->targetPkgName;
     jsonObj[TAG_CUSTOM_DESCRIPTION] = authResponseContext_->customDesc;
     jsonObj[TAG_APP_OPERATION] = authResponseContext_->appOperation;
+    jsonObj[FILE_INFO] = authResponseContext_->fileInfo;
     jsonObj[TAG_LOCAL_DEVICE_TYPE] = authResponseContext_->deviceTypeId;
     jsonObj[TAG_REQUESTER] = authResponseContext_->deviceName;
     jsonObj[TAG_HOST_PKGLABEL] = authResponseContext_->hostPkgLabel;

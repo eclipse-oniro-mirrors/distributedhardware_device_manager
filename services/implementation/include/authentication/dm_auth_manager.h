@@ -120,6 +120,7 @@ typedef struct DmAuthRequestContext {
     std::string appName;
     std::string customDesc;
     std::string appThumbnail;
+    std::string fileInfo;
     std::string token;
     int32_t reason;
     std::vector<std::string> syncGroupList;
@@ -169,6 +170,7 @@ typedef struct DmAuthResponseContext {
     std::string customDesc;
     std::string appIcon;
     std::string appThumbnail;
+    std::string fileInfo;
     std::string token;
     std::string authToken;
     int32_t pageId;

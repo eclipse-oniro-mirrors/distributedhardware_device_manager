@@ -30,6 +30,8 @@ const std::string AUTO_STOP_ADVERTISE_TASK = "AutoStopAdvertisingTask";
 const int32_t DM_MIN_RANDOM = 1;
 const int32_t DM_MAX_RANDOM = INT32_MAX;
 const int32_t DM_INVALID_FLAG_ID = 0;
+constexpr const char* FILE_SHARE_PKG_NAME = "com.ohos.oneconnect.share";
+constexpr const char* FILE_SHARE_SETTINGS_PKG_NAME = "com.ohos.settings";
 
 static uint32_t GetCallingTokenId()
 {
@@ -70,6 +72,16 @@ int32_t AdvertiseManager::StartAdvertising(const std::string &pkgName,
     std::string businessPkgName = MakeBusinessPkgName(pkgName, GetCallingUserId(), GetCallingTokenId());
     DmPublishInfo dmPubInfo;
     ConfigAdvParam(advertiseParam, &dmPubInfo, businessPkgName);
+    // The receive-side share switch publishes from Settings, so match both file share bundles.
+    if (pkgName == FILE_SHARE_PKG_NAME || pkgName == FILE_SHARE_SETTINGS_PKG_NAME) {
+        // File share advertises actively at high frequency; other callers keep the defaults.
+        if (advertiseParam.find(PARAM_KEY_DISC_MODE) == advertiseParam.end()) {
+            dmPubInfo.mode = DmDiscoverMode::DM_DISCOVER_MODE_ACTIVE;
+        }
+        if (advertiseParam.find(PARAM_KEY_DISC_FREQ) == advertiseParam.end()) {
+            dmPubInfo.freq = DmExchangeFreq::DM_SUPER_HIGH;
+        }
+    }
     std::string capability = DM_CAPABILITY_OSD;
     if (advertiseParam.find(PARAM_KEY_DISC_CAPABILITY) != advertiseParam.end()) {
         capability = advertiseParam.find(PARAM_KEY_DISC_CAPABILITY)->second;

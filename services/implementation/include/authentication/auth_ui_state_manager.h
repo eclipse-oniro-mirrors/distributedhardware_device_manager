@@ -33,6 +33,7 @@ enum DmUiStateMsg : int32_t {
     MSG_CANCEL_PIN_CODE_INPUT,
     MSG_DOING_AUTH,
     MSG_CANCEL_CONFIRM_SHOW,
+    MSG_SINK_CANCEL_AUTH,
 };
 
 class AuthUiStateManager {
@@ -42,6 +43,8 @@ public:
     void RegisterUiStateCallback(const std::string pkgName);
     void UnRegisterUiStateCallback(const std::string pkgName);
     void UpdateUiState(const DmUiStateMsg msg);
+    void UpdateUiStateToUiDialog(const DmUiStateMsg msg);
+    void UpdateUiStateToApp(const std::string &pkgName, const DmUiStateMsg msg);
 private:
     std::set<ProcessInfo> pkgSet_;
     ffrt::mutex pkgSetMutex_;

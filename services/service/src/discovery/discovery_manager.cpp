@@ -31,6 +31,7 @@ const uint16_t DM_INVALID_FLAG_ID = 0;
 constexpr const char* LNN_DISC_CAPABILITY = "capability";
 const std::string TYPE_MINE = "findDeviceMode";
 const int32_t DECIMALISM = 10;
+constexpr const char* FILE_SHARE_PKG_NAME = "com.ohos.oneconnect.share";
 
 static std::mutex comDependencyLoadLock;
 constexpr const char* LIB_DM_COMDENPENDENCY_NAME = "libdevicemanagerdependency.z.so";
@@ -147,6 +148,12 @@ int32_t DiscoveryManager::StartDiscovering(const std::string &pkgName,
     std::string pkgNameTemp = AddMultiUserIdentify(pkgName);
     DmSubscribeInfo dmSubInfo;
     ConfigDiscParam(discoverParam, &dmSubInfo);
+    // The client composes pkgName with subscribeId before IPC, so compare the base package name.
+    if (GetCallerPkgName(pkgName) == FILE_SHARE_PKG_NAME &&
+        discoverParam.find(PARAM_KEY_DISC_FREQ) == discoverParam.end()) {
+        // File share needs fast discovery; other callers keep the default low frequency.
+        dmSubInfo.freq = DmExchangeFreq::DM_SUPER_HIGH;
+    }
     if (HandleDiscoveryQueue(pkgNameTemp, dmSubInfo.subscribeId, filterOptions) != DM_OK) {
         return ERR_DM_DISCOVERY_REPEATED;
     }
