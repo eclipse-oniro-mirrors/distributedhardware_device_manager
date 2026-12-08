@@ -58,6 +58,8 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
         "${utils_3rd_path}/include/ipc",
         "${utils_3rd_path}/include/kvadapter",
         "${json_path}/include",
+        "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore/include",
+        "${utils_path}/include/kvadapter",
     ]
 
     sources = [
@@ -83,7 +85,6 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
         "src/authpincode/dm_auth_pincode_state_3rd.cpp",
         "src/authpincode/dm_auth_pincode_state_machine_3rd.cpp",
         "src/commonbase/dm_auth_manager_base_3rd.cpp",
-        "${utils_3rd_path}/src/kvadapter/kv_adapter_3rd.cpp",
         "${utils_3rd_path}/src/kvadapter/kv_adapter_manager_3rd.cpp",
         "src/cryptomgr/crypto_mgr_3rd.cpp",
         "src/dependency/hichain/hichain_auth_connector_3rd.cpp",
@@ -103,14 +104,13 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
     deps = [
         "${utils_3rd_path}:devicemanager3rdutils",
         "${json_path}:devicemanagerjson",
+        "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore:dmdb_kvstore",
     ]
 
     external_deps = [
         "access_token:libaccesstoken_sdk",
         "cJSON:cjson",
         "c_utils:utils",
-        "data_share:datashare_common",
-        "data_share:datashare_consumer",
         "device_auth:deviceauth_sdk",
         "device_info_manager:distributed_device_profile_common",
         "device_info_manager:distributed_device_profile_sdk",
@@ -119,6 +119,7 @@ ohos_shared_library("devicemanagerserviceimpl3rd") {
         "hilog:libhilog",
         "init:libbegetutil",
         "ipc:ipc_core",
+        "kv_store:distributeddata_inner",
         "mbedtls:mbedtls_shared",
         "os_account:libaccountkits",
         "os_account:os_account_innerkits",

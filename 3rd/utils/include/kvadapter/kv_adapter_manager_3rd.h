@@ -16,14 +16,14 @@
 #ifndef OHOS_DM_KV_ADAPTER_MANAGER_3RD_H
 #define OHOS_DM_KV_ADAPTER_MANAGER_3RD_H
 
-#include <atomic>
 #include <map>
 #include <memory>
 #include <string>
 
 #include "dm_single_instance_3rd.h"
 #include "ffrt.h"
-#include "kv_adapter_3rd.h"
+#include "ikv_adapter.h"
+#include "kv_adapter.h"
 
 namespace OHOS {
 namespace DistributedHardware {
@@ -44,9 +44,9 @@ private:
     ~KVAdapterManager3rd() = default;
 
 private:
-    std::shared_ptr<DistributedKv::KvStoreDeathRecipient> deathRecipient_ = nullptr;
     ffrt::mutex kvAdapterMtx_;
-    std::shared_ptr<KVAdapter3rd> kvAdapter_ = nullptr;
+    std::shared_ptr<KVAdapter> kvAdapter_;
+    std::atomic<bool> isInited_{false};
 };
 } // namespace DistributedHardware
 } // namespace OHOS

@@ -51,6 +51,8 @@ ohos_shared_library("devicemanager3rdservice") {
         "include/utils",
         "${serviceimpl_3rd_path}/include",
         "${json_path}/include",
+      "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore/include",
+      "${utils_path}/include/kvadapter",
     ]
 
     sources = [
@@ -58,7 +60,6 @@ ohos_shared_library("devicemanager3rdservice") {
         "src/ipc/ipc_service_stub_3rd.cpp",
         "src/device_manager_service_3rd.cpp",
         "src/device_manager_service_listener_3rd.cpp",
-        "${utils_3rd_path}/src/kvadapter/kv_adapter_3rd.cpp",
         "${utils_3rd_path}/src/kvadapter/kv_adapter_manager_3rd.cpp",
         "${utils_3rd_path}/src/dm_constants_3rd.cpp",
         "${utils_3rd_path}/src/multiple_user_connector_3rd.cpp",
@@ -71,20 +72,20 @@ ohos_shared_library("devicemanager3rdservice") {
       "LOG_DOMAIN=0xD004110",
     ]
 
-    deps = [ 
+    deps = [
         "${utils_3rd_path}:devicemanager3rdutils",
         "${json_path}:devicemanagerjson",
+        "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore:dmdb_kvstore",
     ]
 
     external_deps = [
         "c_utils:utils",
-        "data_share:datashare_common",
-        "data_share:datashare_consumer",
         "device_info_manager:distributed_device_profile_common",
         "device_info_manager:distributed_device_profile_sdk",
         "hilog:libhilog",
         "init:libbegetutil",
         "ipc:ipc_core",
+        "kv_store:distributeddata_inner",
         "samgr:samgr_proxy",
         "os_account:libaccountkits",
         "os_account:os_account_innerkits",
@@ -123,6 +124,7 @@ ohos_source_set("devicemanager3rdservicetest") {
             "include/utils",
             "${serviceimpl_3rd_path}/include",
             "${json_path}/include",
+            "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore/include",
             "${utils_path}/include/kvadapter",
         ]
 
@@ -131,8 +133,6 @@ ohos_source_set("devicemanager3rdservicetest") {
             "src/ipc/ipc_service_stub_3rd.cpp",
             "src/device_manager_service_3rd.cpp",
             "src/device_manager_service_listener_3rd.cpp",
-            "${utils_3rd_path}/src/kvadapter/kv_adapter_3rd.cpp",
-            "${utils_3rd_path}/src/kvadapter/kv_adapter_manager_3rd.cpp",
             "${utils_3rd_path}/src/dm_constants_3rd.cpp",
             "${utils_3rd_path}/src/multiple_user_connector_3rd.cpp",
             "${service_3rd_path}/src/utils/deviceprofile_connector_3rd.cpp",
@@ -147,12 +147,11 @@ ohos_source_set("devicemanager3rdservicetest") {
         deps = [
             "${utils_3rd_path}:devicemanager3rdutils",
             "${json_path}:devicemanagerjson",
+            "${devicemanager_path}/dbimpl/kvdbimpl/bykvstore:dmdb_kvstore",
         ]
 
         external_deps = [
             "c_utils:utils",
-            "data_share:datashare_common",
-            "data_share:datashare_consumer",
             "device_info_manager:distributed_device_profile_common",
             "device_info_manager:distributed_device_profile_sdk",
             "hilog:libhilog",

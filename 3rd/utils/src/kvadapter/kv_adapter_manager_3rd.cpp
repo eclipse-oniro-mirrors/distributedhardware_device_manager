@@ -14,12 +14,6 @@
  */
 #include "kv_adapter_manager_3rd.h"
 
-#include <mutex>
-#include <unistd.h>
-
-#include "datetime_ex.h"
-#include "string_ex.h"
-
 #include "dm_anonymous_3rd.h"
 #include "dm_error_type_3rd.h"
 #include "dm_log_3rd.h"
@@ -27,86 +21,77 @@
 namespace OHOS {
 namespace DistributedHardware {
 namespace {
-constexpr const char* DB_KEY_DELIMITER = "###";
+constexpr const char* KV2_STORE_ID = "dm_kv_store_3rd";
 }
 
 DM_IMPLEMENT_SINGLE_INSTANCE_3RD(KVAdapterManager3rd);
+
 int32_t KVAdapterManager3rd::Init()
 {
-    LOGI("Init Kv-Adapter manager");
-    int32_t ret = DM_OK;
-    {
-        std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-        if (kvAdapter_ == nullptr) {
-            kvAdapter_ = std::make_shared<KVAdapter3rd>();
-            ret = kvAdapter_->Init();
-        }
+    LOGI("Init Kv-Adapter manager 3rd");
+    std::lock_guard<ffrt::mutex> lock(kvAdapterMtx_);
+    if (isInited_.load() && kvAdapter_ != nullptr) {
+        LOGI("kvAdapter2 isInited");
+        return DM_OK;
     }
-    return ret;
+    kvAdapter_ = std::make_shared<KVAdapter>();
+    KVAdapterConfig kv2Config;
+    kv2Config.storeId = KV2_STORE_ID;
+    int32_t ret = kvAdapter_->Init(kv2Config);
+    if (ret != DM_OK) {
+        LOGE("kv adapter init 3rd failed");
+        kvAdapter_.reset();
+        return ret;
+    }
+    isInited_.store(true);
+    LOGI("kv adapter 3rd inited, storeId: %{public}s", KV2_STORE_ID);
+    return DM_OK;
 }
 
 void KVAdapterManager3rd::UnInit()
 {
-    LOGI("Uninit Kv-Adapter manager");
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_VOID(kvAdapter_);
-    kvAdapter_->UnInit();
-    kvAdapter_ = nullptr;
+    LOGI("Uninit Kv-Adapter manager 3rd");
+    if (!isInited_.load()) {
+        LOGI("kvAdapter2 not inited, skip UnInit");
+        return;
+    }
+    std::lock_guard<ffrt::mutex> lock(kvAdapterMtx_);
+    if (kvAdapter_ != nullptr) {
+        kvAdapter_->UnInit();
+        kvAdapter_ = nullptr;
+    }
+    isInited_.store(false);
+    LOGI("kv adapter 3rd uninited");
 }
 
 void KVAdapterManager3rd::ReInit()
 {
-    LOGI("Re init kv adapter manager");
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
-    CHECK_NULL_VOID(kvAdapter_);
-    kvAdapter_->ReInit();
+    LOGI("ReInit kv adapter manager 3rd");
 }
 
 int32_t KVAdapterManager3rd::PutByKey(const std::string &key, const std::string &value)
 {
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
     CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Put(key, value) != DM_OK) {
-        LOGE("Insert value to DB for dmKey failed");
-        return ERR_DM_FAILED;
-    }
-    return DM_OK;
+    return kvAdapter_->Put(key, value);
 }
 
 int32_t KVAdapterManager3rd::Get(const std::string &key, std::string &value)
 {
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
     CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-
-    if (kvAdapter_->Get(key, value) != DM_OK) {
-        LOGE("Get kv value failed");
-        return ERR_DM_FAILED;
-    }
-    return DM_OK;
+    return kvAdapter_->Get(key, value);
 }
 
-int32_t KVAdapterManager3rd::GetAllByPrefix(const std::string &prefix, std::map<std::string, std::string> &acls)
+int32_t KVAdapterManager3rd::GetAllByPrefix(const std::string &prefix,
+                                            std::map<std::string, std::string> &acls)
 {
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
     CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-
-    if (kvAdapter_->GetAllByPrefix(prefix, acls) != DM_OK) {
-        LOGE("Get kv value failed");
-        return ERR_DM_FAILED;
-    }
-    return DM_OK;
+    return kvAdapter_->GetAllByPrefix(prefix, acls);
 }
 
 int32_t KVAdapterManager3rd::DeleteByKey(const std::string &key)
 {
-    LOGI("start");
-    std::lock_guard<ffrt::mutex> kvAdapterLck(kvAdapterMtx_);
     CHECK_NULL_RETURN(kvAdapter_, ERR_DM_POINT_NULL);
-    if (kvAdapter_->Delete(key) != DM_OK) {
-        LOGE("delete data failed");
-        return ERR_DM_FAILED;
-    }
-    return DM_OK;
+    return kvAdapter_->Delete(key);
 }
 } // namespace DistributedHardware
 } // namespace OHOS

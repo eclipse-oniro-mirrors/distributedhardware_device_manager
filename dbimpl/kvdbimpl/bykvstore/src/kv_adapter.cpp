@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -12,13 +12,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 #include "kv_adapter.h"
 
 #include <cinttypes>
 #include <mutex>
 #include <unistd.h>
 
-#include "cJSON.h"
 #include "datetime_ex.h"
 #include "string_ex.h"
 
@@ -27,40 +27,44 @@
 #include "dm_error_type.h"
 #include "dm_log.h"
 #include "ffrt.h"
+#include "json_object.h"
 
 namespace OHOS {
 namespace DistributedHardware {
 using namespace OHOS::DistributedKv;
+
+DistributedKvDataManager KVAdapter::kvDataMgr_;
+ffrt::mutex KVAdapter::kvDataMgrMutex_;
+
 namespace {
-    const std::string APP_ID = "distributed_device_manager_service";
-    const std::string STORE_ID = "dm_kv_store";
-    const std::string DATABASE_DIR = "/data/service/el1/public/database/distributed_device_manager_service";
-    const std::string KV_REINIT_THREAD = "reinit_kv_store";
     constexpr uint32_t MAX_BATCH_SIZE = 128;
     constexpr int32_t MAX_STRING_LEN = 4096;
     constexpr int32_t MAX_INIT_RETRY_TIMES = 20;
-    constexpr int32_t INIT_RETRY_SLEEP_INTERVAL = 200 * 1000; // 200ms
+    constexpr int32_t INIT_RETRY_SLEEP_INTERVAL = 200 * 1000;
+    constexpr int32_t UNINIT_DESTROY_SLEEP = 5 * 1000;
     constexpr uint32_t DM_OSTYPE_PREFIX_LEN = 16;
     const char* PEER_UDID = "peer_udid";
     const char* PEER_OSTYPE = "peer_ostype";
     const char* TIME_STAMP = "time_stamp";
 }
 
-int32_t KVAdapter::Init()
+int32_t KVAdapter::Init(const KVAdapterConfig &config)
 {
-    LOGI("local DB, dataType: %{public}d", static_cast<int32_t>(dataType_));
+    LOGI("Init local DB, storeId: %{public}s, dataType: %{public}d",
+        config.storeId.c_str(), static_cast<int32_t>(dataType_));
     if (isInited_.load()) {
-        LOGI("Local DB already inited.");
+        LOGI("Local DB already inited, storeId: %{public}s", config.storeId.c_str());
         return DM_OK;
     }
-    this->appId_.appId = APP_ID;
-    this->storeId_.storeId = STORE_ID;
+    config_ = config;
+    appId_.appId = config_.appId;
+    storeId_.storeId = config_.storeId;
     std::lock_guard<ffrt::mutex> lock(kvAdapterMutex_);
     int32_t tryTimes = MAX_INIT_RETRY_TIMES;
     while (tryTimes > 0) {
         DistributedKv::Status status = GetLocalKvStorePtr();
         if (status == DistributedKv::Status::SUCCESS && kvStorePtr_) {
-            LOGI("KvStorePtr Success");
+            LOGI("KvStorePtr Success, storeId: %{public}s", config_.storeId.c_str());
             isInited_.store(true);
             return DM_OK;
         }
@@ -80,22 +84,32 @@ int32_t KVAdapter::Init()
 }
 
 //LCOV_EXCL_START
-void KVAdapter::UnInit()
+bool KVAdapter::UnInit()
 {
-    LOGI("KVAdapter UnInit");
-    if (isInited_.load()) {
-        std::lock_guard<ffrt::mutex> lock(kvAdapterMutex_);
-        CHECK_NULL_VOID(kvStorePtr_);
-        kvStorePtr_.reset();
-        isInited_.store(false);
+    LOGI("KVAdapter Uninit, storeId: %{public}s", config_.storeId.c_str());
+    if (!isInited_.load()) {
+        return true;
     }
+    std::lock_guard<ffrt::mutex> lock(kvAdapterMutex_);
+    DistributedKv::Status closeStatus = kvDataMgr_.CloseKvStore(appId_, storeId_);
+    if (closeStatus != DistributedKv::Status::SUCCESS) {
+        LOGE("CloseKvStore failed, storeId: %{public}s, status: %{public}d",
+            config_.storeId.c_str(), static_cast<int32_t>(closeStatus));
+    } else {
+        LOGI("CloseKvStore success, storeId: %{public}s", config_.storeId.c_str());
+    }
+    kvStorePtr_.reset();
+    kvStorePtr_ = nullptr;
+    isInited_.store(false);
+    return true;
 }
 
 int32_t KVAdapter::ReInit()
 {
-    LOGI("KVAdapter ReInit");
+    LOGI("KVAdapter ReInit, storeId: %{public}s", config_.storeId.c_str());
+    KVAdapterConfig savedConfig = config_;
     UnInit();
-    return Init();
+    return Init(savedConfig);
 }
 //LCOV_EXCL_STOP
 
@@ -144,12 +158,12 @@ DistributedKv::Status KVAdapter::GetLocalKvStorePtr()
 {
     DistributedKv::Options options = {
         .createIfMissing = true,
-        .encrypt = false,
-        .autoSync = false,
+        .encrypt = config_.encrypt,
+        .autoSync = config_.autoSync,
         .securityLevel = DistributedKv::SecurityLevel::S1,
         .area = DistributedKv::EL1,
         .kvStoreType = DistributedKv::KvStoreType::SINGLE_VERSION,
-        .baseDir = DATABASE_DIR
+        .baseDir = config_.baseDir
     };
     std::lock_guard<ffrt::mutex> lock(kvDataMgrMutex_);
     DistributedKv::Status status = kvDataMgr_.GetSingleKvStore(options, appId_, storeId_, kvStorePtr_);
@@ -159,10 +173,10 @@ DistributedKv::Status KVAdapter::GetLocalKvStorePtr()
 //LCOV_EXCL_START
 int32_t KVAdapter::DeleteKvStore()
 {
-    LOGI("Delete KvStore!");
+    LOGI("Delete KvStore, storeId: %{public}s", config_.storeId.c_str());
     std::lock_guard<ffrt::mutex> lock(kvDataMgrMutex_);
     kvDataMgr_.CloseKvStore(appId_, storeId_);
-    kvDataMgr_.DeleteKvStore(appId_, storeId_, DATABASE_DIR);
+    kvDataMgr_.DeleteKvStore(appId_, storeId_, config_.baseDir);
     return DM_OK;
 }
 
@@ -187,9 +201,6 @@ int32_t KVAdapter::DeleteByAppId(const std::string &appId, const std::string &pr
     std::vector<std::string> delKeys;
     for (const auto &entry : localEntries) {
         delKeys.emplace_back(entry.key.ToString());
-        DmKVValue kvValue;
-        ConvertJsonToDmKVValue(entry.value.ToString(), kvValue);
-        delKeys.emplace_back(prefix + kvValue.anoyDeviceId);
     }
     return DeleteBatch(delKeys);
 }
@@ -305,6 +316,33 @@ int32_t KVAdapter::GetOstypeCountByPrefix(const std::string &prefix, int32_t &co
     }
     return DM_OK;
 }
+
+int32_t KVAdapter::GetAllByPrefix(const std::string &prefix, std::map<std::string, std::string> &values)
+{
+    if (prefix.empty()) {
+        LOGE("prefix is empty");
+        return ERR_DM_FAILED;
+    }
+    std::vector<DistributedKv::Entry> localEntries;
+    {
+        std::lock_guard<ffrt::mutex> lock(kvAdapterMutex_);
+        CHECK_NULL_RETURN(kvStorePtr_, ERR_DM_POINT_NULL);
+        if (kvStorePtr_->GetEntries(prefix, localEntries) != DistributedKv::Status::SUCCESS) {
+            LOGE("GetAllByPrefix entries from DB failed.");
+            return ERR_DM_FAILED;
+        }
+    }
+    for (const auto &entry : localEntries) {
+        values[entry.key.ToString()] = entry.value.ToString();
+    }
+    return DM_OK;
+}
 //LCOV_EXCL_STOP
+
+DM_EXPORT extern "C" IKVAdapter* CreateKVAdapter()
+{
+    return static_cast<IKVAdapter*>(new KVAdapter());
+}
+
 } // namespace DistributedHardware
 } // namespace OHOS

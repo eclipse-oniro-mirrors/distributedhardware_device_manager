@@ -28,6 +28,7 @@ if (defined(ohos_lite)) {
   }
   group("device_manager") {
     deps = [
+      "dbimpl/kvdbimpl/bykvstore:dmdb_kvstore",
       "ext:ext_modules",
       "sa_profile:dm_sa_profile",
       "services/etc:ohos.para.dac",
