@@ -53,26 +53,31 @@ std::string ComposeOsTypePrefix()
     return dmKey;
 }
 
+KVAdapterManager::KVAdapterPtr KVAdapterManager::ReinitExistingAdapter()
+{
+    KVAdapterConfig kv1Config;
+    kv1Config.storeId = KV1_STORE_ID;
+    if (kvAdapter_->Init(kv1Config) != DM_OK) {
+        LOGE("re-init kv adapter failed");
+        kvAdapter_->UnInit(false);
+        delete kvAdapter_;
+        kvAdapter_ = nullptr;
+        GetLibraryManager().Release(KV_ADAPTER_LIB_NAME);
+        GetLibraryManager().CancelLibTimer(KV_ADAPTER_LIB_NAME);
+        return KVAdapterPtr(nullptr, KVAdapterDeleter(*this));
+    }
+    refCount_++;
+    if (libTimer_ != nullptr) {
+        libTimer_->DeleteTimer(KV_ADAPTER_TIMER);
+    }
+    return KVAdapterPtr(kvAdapter_, KVAdapterDeleter(*this));
+}
+
 KVAdapterManager::KVAdapterPtr KVAdapterManager::GetKvAdapter()
 {
     std::lock_guard<ffrt::mutex> lock(kvAdapterMtx_);
     if (kvAdapter_ != nullptr) {
-        KVAdapterConfig kv1Config;
-        kv1Config.storeId = KV1_STORE_ID;
-        if (kvAdapter_->Init(kv1Config) != DM_OK) {
-            LOGE("re-init kv adapter failed");
-            kvAdapter_->UnInit(false);
-            delete kvAdapter_;
-            kvAdapter_ = nullptr;
-            GetLibraryManager().Release(KV_ADAPTER_LIB_NAME);
-            GetLibraryManager().CancelLibTimer(KV_ADAPTER_LIB_NAME);
-            return KVAdapterPtr(nullptr, KVAdapterDeleter(*this));
-        }
-        refCount_++;
-        if (libTimer_ != nullptr) {
-            libTimer_->DeleteTimer(KV_ADAPTER_TIMER);
-        }
-        return KVAdapterPtr(kvAdapter_, KVAdapterDeleter(*this));
+        return ReinitExistingAdapter();
     }
     auto& libManager = GetLibraryManager();
     auto createKVAdapterObj = libManager.GetFunction<IKVAdapter*(*)()>(KV_ADAPTER_LIB_NAME,

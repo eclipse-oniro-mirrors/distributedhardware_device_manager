@@ -73,6 +73,7 @@ private:
     using KVAdapterPtr = std::unique_ptr<IKVAdapter, KVAdapterDeleter>;
 
     KVAdapterPtr GetKvAdapter();
+    KVAdapterPtr ReinitExistingAdapter();
     void AfterUseKvAdapter();
     std::unique_ptr<DmTimer> libTimer_;
     inline bool IsTimeOut(int64_t sourceTime, int64_t targetTime, int64_t timeOut);
