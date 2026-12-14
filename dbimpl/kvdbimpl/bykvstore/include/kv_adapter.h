@@ -41,7 +41,7 @@ public:
     virtual ~KVAdapter() = default;
 
     int32_t Init(const KVAdapterConfig &config) override;
-    bool UnInit() override;
+    bool UnInit(bool allowDestroy = true) override;
     int32_t ReInit() override;
     int32_t Put(const std::string &key, const std::string &value) override;
     int32_t Get(const std::string &key, std::string &value) override;
@@ -68,6 +68,8 @@ private:
 
     static DistributedKv::DistributedKvDataManager kvDataMgr_;
     static ffrt::mutex kvDataMgrMutex_;
+    static std::atomic<int32_t> kvDataMgrRefCnt_;
+    static std::atomic<bool> kvDataMgrInited_;
 };
 
 DM_EXPORT extern "C" IKVAdapter* CreateKVAdapter();

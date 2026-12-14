@@ -40,5 +40,15 @@ int32_t KVAdapterManager::DeleteFreezeData(const std::string &key)
 {
     return DmKVAdapterManager::dmKVAdapterManager->DeleteFreezeData(key);
 }
+
+void KVAdapterManager::MarkKv2Loaded()
+{
+    // stub for mocked test binaries: kv2 resident flag is not exercised here.
+}
+
+void KVAdapterManager::UnmarkKv2Loaded()
+{
+    // stub for mocked test binaries: kv2 resident flag is not exercised here.
+}
 } // namespace DistributedHardware
 } // namespace OHOS

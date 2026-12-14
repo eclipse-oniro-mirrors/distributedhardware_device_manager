@@ -281,11 +281,13 @@ bool IpcServerStub::IsIpcServiceStub3rdReady()
         return true;
     }
     LOGI("libdevicemanager3rdservice start load.");
+    KVAdapterManager::GetInstance().MarkKv2Loaded();
     ipcServiceStub3rdSoHandle_ = dlopen(LIB_IPC_SERVICE_STUB_3RD_NAME, RTLD_NOW | RTLD_NODELETE | RTLD_NOLOAD);
     if (ipcServiceStub3rdSoHandle_ == nullptr) {
         ipcServiceStub3rdSoHandle_ = dlopen(LIB_IPC_SERVICE_STUB_3RD_NAME, RTLD_NOW | RTLD_NODELETE);
     }
     if (ipcServiceStub3rdSoHandle_ == nullptr) {
+        KVAdapterManager::GetInstance().UnmarkKv2Loaded();
         LOGE("load libdevicemanager3rdservice so failed, errMsg: %{public}s.", dlerror());
         return false;
     }

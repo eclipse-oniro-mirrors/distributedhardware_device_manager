@@ -264,5 +264,62 @@ HWTEST_F(KVAdapterManagerTest, TestLocalUserIdData_001, testing::ext::TestSize.L
     EXPECT_EQ(ret, DM_OK);
     EXPECT_EQ(valueOut, valueUpdate);
 }
+
+/**
+ * @tc.name: Kv2Loaded_RW_001
+ * @tc.desc: 1. call UnmarkKv2Loaded without a prior MarkKv2Loaded (rollback path, no crash)
+ *           2. call MarkKv2Loaded twice (idempotent, no crash) then UnmarkKv2Loaded to restore
+ *           3. mark kv2 loaded (kv library must stay resident on idle close)
+ *           4. run a Put/Get cycle, expect DM_OK
+ *           5. unmark kv2 loaded
+ *           6. run another Put/Get cycle, expect DM_OK
+ * @tc.type: FUNC
+ */
+HWTEST_F(KVAdapterManagerTest, Kv2Loaded_RW_001, testing::ext::TestSize.Level1)
+{
+    // rollback path: unmark without a prior mark
+    KVAdapterManager::GetInstance().UnmarkKv2Loaded();
+    // idempotent mark
+    KVAdapterManager::GetInstance().MarkKv2Loaded();
+    KVAdapterManager::GetInstance().MarkKv2Loaded();
+    KVAdapterManager::GetInstance().UnmarkKv2Loaded();
+
+    // mark kv2 resident and verify Put/Get still works
+    KVAdapterManager::GetInstance().MarkKv2Loaded();
+
+    std::string appId = "com.ohos.appID_kv2loaded";
+    int64_t nowTime = GetSecondsSince1970ToNow();
+    auto kvValueStr = CreateDmKVValueStr(appId, nowTime);
+    DmKVValue kvValue;
+    ConvertJsonToDmKVValue(kvValueStr, kvValue);
+
+    auto ret = KVAdapterManager::GetInstance().PutByAnoyDeviceId(kvValue.anoyDeviceId, kvValue);
+    EXPECT_EQ(ret, DM_OK);
+    DmKVValue kvValueOut;
+    ret = KVAdapterManager::GetInstance().Get(kvValue.anoyDeviceId, kvValueOut);
+    EXPECT_EQ(ret, DM_OK);
+    std::string kvValueOutStr;
+    ConvertDmKVValueToJson(kvValueOut, kvValueOutStr);
+    EXPECT_EQ(kvValueOutStr, kvValueStr);
+
+    KVAdapterManager::GetInstance().UnmarkKv2Loaded();
+
+    std::string appId2 = "com.ohos.appID_kv2loaded2";
+    auto kvValueStr2 = CreateDmKVValueStr(appId2, nowTime);
+    DmKVValue kvValue2;
+    ConvertJsonToDmKVValue(kvValueStr2, kvValue2);
+
+    ret = KVAdapterManager::GetInstance().PutByAnoyDeviceId(kvValue2.anoyDeviceId, kvValue2);
+    EXPECT_EQ(ret, DM_OK);
+    DmKVValue kvValueOut2;
+    ret = KVAdapterManager::GetInstance().Get(kvValue2.anoyDeviceId, kvValueOut2);
+    EXPECT_EQ(ret, DM_OK);
+    std::string kvValueOutStr2;
+    ConvertDmKVValueToJson(kvValueOut2, kvValueOutStr2);
+    EXPECT_EQ(kvValueOutStr2, kvValueStr2);
+
+    KVAdapterManager::GetInstance().AppUninstall(appId);
+    KVAdapterManager::GetInstance().AppUninstall(appId2);
+}
 } // namespace DistributedHardware
 } // namespace OHOS

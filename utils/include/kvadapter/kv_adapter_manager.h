@@ -53,6 +53,8 @@ public:
     DM_EXPORT int32_t GetLocalUserIdData(const std::string &key, std::string &value);
     DM_EXPORT int32_t PutLocalUserIdData(const std::string &key, const std::string &value);
     DM_EXPORT int32_t GetOsTypeCount(int32_t &count);
+    DM_EXPORT void MarkKv2Loaded();
+    DM_EXPORT void UnmarkKv2Loaded();
 
 private:
     KVAdapterManager() = default;
@@ -71,7 +73,6 @@ private:
     using KVAdapterPtr = std::unique_ptr<IKVAdapter, KVAdapterDeleter>;
 
     KVAdapterPtr GetKvAdapter();
-    void CloseKvStore();
     void AfterUseKvAdapter();
     std::unique_ptr<DmTimer> libTimer_;
     inline bool IsTimeOut(int64_t sourceTime, int64_t targetTime, int64_t timeOut);
@@ -82,6 +83,7 @@ private:
     ffrt::mutex idCacheMapMtx_;
     std::map<std::string, DmKVValue> idCacheMap_;
     std::atomic<int32_t> refCount_{0};
+    std::atomic<bool> isKv2Loaded_(false);
 };
 
 } // namespace DistributedHardware

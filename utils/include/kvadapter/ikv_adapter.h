@@ -37,7 +37,7 @@ class IKVAdapter {
 public:
     virtual ~IKVAdapter() = default;
     virtual int32_t Init(const KVAdapterConfig &config) = 0;
-    virtual bool UnInit() = 0;
+    virtual bool UnInit(bool allowDestroy = true) = 0;
     virtual int32_t ReInit() = 0;
     virtual int32_t Put(const std::string &key, const std::string &value) = 0;
     virtual int32_t Get(const std::string &key, std::string &value) = 0;
