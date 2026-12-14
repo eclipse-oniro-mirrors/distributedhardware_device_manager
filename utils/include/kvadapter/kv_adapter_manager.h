@@ -84,7 +84,7 @@ private:
     ffrt::mutex idCacheMapMtx_;
     std::map<std::string, DmKVValue> idCacheMap_;
     std::atomic<int32_t> refCount_{0};
-    std::atomic<bool> isKv2Loaded_(false);
+    std::atomic<bool> isKv2Loaded_{false};
 };
 
 } // namespace DistributedHardware
