@@ -35,6 +35,8 @@ using namespace OHOS::DistributedKv;
 
 DistributedKvDataManager KVAdapter::kvDataMgr_;
 ffrt::mutex KVAdapter::kvDataMgrMutex_;
+std::atomic<int32_t> KVAdapter::kvDataMgrRefCnt_{0};
+std::atomic<bool> KVAdapter::kvDataMgrInited_{false};
 
 namespace {
     constexpr uint32_t MAX_BATCH_SIZE = 128;
@@ -66,6 +68,7 @@ int32_t KVAdapter::Init(const KVAdapterConfig &config)
         if (status == DistributedKv::Status::SUCCESS && kvStorePtr_) {
             LOGI("KvStorePtr Success, storeId: %{public}s", config_.storeId.c_str());
             isInited_.store(true);
+            kvDataMgrRefCnt_.fetch_add(1, std::memory_order_acq_rel);
             return DM_OK;
         }
         LOGE("CheckKvStore, left times: %{public}d, status: %{public}d", tryTimes, status);
@@ -80,18 +83,38 @@ int32_t KVAdapter::Init(const KVAdapterConfig &config)
     }
     CHECK_NULL_RETURN(kvStorePtr_, ERR_DM_INIT_FAILED);
     isInited_.store(true);
+    kvDataMgrRefCnt_.fetch_add(1, std::memory_order_acq_rel);
     return DM_OK;
 }
 
 //LCOV_EXCL_START
-bool KVAdapter::UnInit()
+bool KVAdapter::UnInit(bool allowDestroy)
 {
-    LOGI("KVAdapter Uninit, storeId: %{public}s", config_.storeId.c_str());
+    LOGI("KVAdapter UnInit, storeId: %{public}s, allowDestroy: %{public}d", config_.storeId.c_str(),
+        static_cast<int32_t>(allowDestroy));
     if (!isInited_.load()) {
-        return true;
+        return allowDestroy && kvDataMgrRefCnt_.load() == 0 && !kvDataMgrInited_.load();
     }
+    bool destroyOk = true;
     std::lock_guard<ffrt::mutex> lock(kvAdapterMutex_);
-    DistributedKv::Status closeStatus = kvDataMgr_.CloseKvStore(appId_, storeId_);
+    DistributedKv::Status closeStatus;
+    {
+        std::lock_guard<ffrt::mutex> dataMgrLock(kvDataMgrMutex_);
+        closeStatus = kvDataMgr_.CloseKvStore(appId_, storeId_);
+        bool lastAdapter = (kvDataMgrRefCnt_.fetch_sub(1, std::memory_order_acq_rel) == 1);
+        if (lastAdapter && allowDestroy && kvDataMgrInited_.load()) {
+            LOGI("KVAdapter call Destroy, storeId: %{public}s", config_.storeId.c_str());
+            destroyOk = kvDataMgr_.Destroy();
+            if (destroyOk) {
+                kvDataMgrInited_.store(false);
+                ffrt_usleep(UNINIT_DESTROY_SLEEP);
+            } else {
+                LOGI("kvDataMgr Destroy failed, keep kv library loaded, storeId: %{public}s", config_.storeId.c_str());
+            }
+        } else if (lastAdapter && !allowDestroy) {
+            LOGI("skip Destroy because kv2 is resident, storeId: %{public}s", config_.storeId.c_str());
+        }
+    }
     if (closeStatus != DistributedKv::Status::SUCCESS) {
         LOGE("CloseKvStore failed, storeId: %{public}s, status: %{public}d",
             config_.storeId.c_str(), static_cast<int32_t>(closeStatus));
@@ -101,7 +124,7 @@ bool KVAdapter::UnInit()
     kvStorePtr_.reset();
     kvStorePtr_ = nullptr;
     isInited_.store(false);
-    return true;
+    return allowDestroy && destroyOk && kvDataMgrRefCnt_.load() == 0;
 }
 
 int32_t KVAdapter::ReInit()
@@ -166,6 +189,14 @@ DistributedKv::Status KVAdapter::GetLocalKvStorePtr()
         .baseDir = config_.baseDir
     };
     std::lock_guard<ffrt::mutex> lock(kvDataMgrMutex_);
+    if (!kvDataMgrInited_.load()) {
+        if (!kvDataMgr_.Init()) {
+            LOGE("kvDataMgr Init failed");
+            return DistributedKv::Status::ERROR;
+        }
+        kvDataMgrInited_.store(true);
+        LOGI("kvDataMgr Init success");
+    }
     DistributedKv::Status status = kvDataMgr_.GetSingleKvStore(options, appId_, storeId_, kvStorePtr_);
     return status;
 }
