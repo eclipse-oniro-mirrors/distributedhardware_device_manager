@@ -30,6 +30,7 @@ namespace DistributedHardware {
 extern const char* TAG_NET_ID;
 extern const char* TAG_TARGET;
 extern const char* TAG_APP_OPERATION;
+extern const char* FILE_INFO;
 extern const char* TAG_APP_NAME;
 extern const char* TAG_APP_DESCRIPTION;
 extern const char* TAG_GROUPIDS;

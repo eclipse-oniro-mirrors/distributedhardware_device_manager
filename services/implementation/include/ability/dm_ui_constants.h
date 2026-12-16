@@ -24,6 +24,7 @@ constexpr const char *TAG_APP_OPERATION = "APPOPERATION";
 constexpr const char *TAG_CUSTOM_DESCRIPTION = "CUSTOMDESC";
 constexpr const char *TAG_REQUESTER = "REQUESTER";
 constexpr const char *TAG_LOCAL_DEVICE_TYPE = "LOCALDEVICETYPE";
+constexpr const char *TAG_FILE_INFO = "FILEINFO";
 } // namespace DmUiConstants
 } // namespace DistributedHardware
 } // namespace OHOS

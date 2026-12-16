@@ -447,6 +447,22 @@ void DeviceManagerServiceListener::OnUiCall(const ProcessInfo &processInfo, std:
     ipcServerListener_.SendRequest(SERVER_DEVICE_FA_NOTIFY, pReq, pRsp);
 }
 
+void DeviceManagerServiceListener::OnUiCallByPkgName(const std::string &pkgName, std::string &paramJson)
+{
+    LOGI("in, pkgName: %{public}s", pkgName.c_str());
+    if (pkgName.empty()) {
+        LOGE("pkgName is empty.");
+        return;
+    }
+    std::vector<ProcessInfo> processInfos = ipcServerListener_.GetAllProcessInfo();
+    ProcessInfo processInfoTemp = FindUniqueProcessInfoByPkgName(processInfos, pkgName);
+    if (processInfoTemp.pkgName.empty()) {
+        LOGI("not register listener");
+        return;
+    }
+    OnUiCall(processInfoTemp, paramJson);
+}
+
 void DeviceManagerServiceListener::OnCredentialResult(const ProcessInfo &processInfo, int32_t action,
     const std::string &resultInfo)
 {

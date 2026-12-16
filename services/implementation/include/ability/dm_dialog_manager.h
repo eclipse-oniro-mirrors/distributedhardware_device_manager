@@ -68,6 +68,7 @@ private:
     std::string deviceName_;
     std::string targetDeviceName_;
     std::string appOperationStr_;
+    std::string fileInfoStr_;
     std::string customDescriptionStr_;
     std::string pinCode_;
     std::string serviceType_;

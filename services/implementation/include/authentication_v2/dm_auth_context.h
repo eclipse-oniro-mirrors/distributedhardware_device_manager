@@ -272,6 +272,8 @@ struct DmAuthContext {
     std::string appOperation;
     // Custom business field, provides detailed information to the user about this binding operation
     std::string customData;
+    // File info carried by the bind request, used by the sink confirm dialog
+    std::string fileInfo;
     std::string connSessionType;
     std::string extraInfo;      // Expandable field, key-value structure
     DmAuthDirection direction;  // Indicator of authentication direction

@@ -23,6 +23,7 @@
 namespace OHOS {
 namespace DistributedHardware {
 constexpr const char* UI_STATE_MSG = "uiStateMsg";
+constexpr const char* DM_UI_PKG_NAME_PREFIX = "com.ohos.devicemanagerui";
 AuthUiStateManager::AuthUiStateManager(std::shared_ptr<IDeviceManagerServiceListener> listener) : listener_(listener)
 {
     LOGI("constructor");
@@ -86,6 +87,47 @@ void AuthUiStateManager::UpdateUiState(const DmUiStateMsg msg)
     } else if (msg == MSG_CANCEL_PIN_CODE_INPUT) {
         DmDialogClient::GetInstance().ReleaseSession(DM_UI_INPUT);
     }
+    LOGI("complete.");
+}
+
+void AuthUiStateManager::UpdateUiStateToUiDialog(const DmUiStateMsg msg)
+{
+    if (listener_ == nullptr) {
+        LOGE("listener is null.");
+        return;
+    }
+    JsonObject jsonObj;
+    jsonObj[UI_STATE_MSG] = msg;
+    std::string paramJson = jsonObj.Dump();
+    {
+        std::lock_guard<ffrt::mutex> lock(pkgSetMutex_);
+        for (auto item : pkgSet_) {
+            if (item.pkgName.rfind(DM_UI_PKG_NAME_PREFIX, 0) != 0) {
+                continue;
+            }
+            listener_->OnUiCall(item, paramJson);
+        }
+    }
+    if (msg == MSG_CANCEL_PIN_CODE_SHOW) {
+        DmDialogClient::GetInstance().ReleaseSession(DM_UI_PIN);
+    }
+    LOGI("complete.");
+}
+
+void AuthUiStateManager::UpdateUiStateToApp(const std::string &pkgName, const DmUiStateMsg msg)
+{
+    if (listener_ == nullptr) {
+        LOGE("listener is null.");
+        return;
+    }
+    if (pkgName.empty()) {
+        LOGE("pkgName is empty.");
+        return;
+    }
+    JsonObject jsonObj;
+    jsonObj[UI_STATE_MSG] = msg;
+    std::string paramJson = jsonObj.Dump();
+    listener_->OnUiCallByPkgName(pkgName, paramJson);
     LOGI("complete.");
 }
 } // namespace DistributedHardware

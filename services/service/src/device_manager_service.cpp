@@ -1280,11 +1280,6 @@ int32_t DeviceManagerService::UnBindDeviceParseExtra(const std::string &pkgName,
     } else {
         result = UnBindDevice(proxyInfo->first, udidHash, proxyInfo->second);
     }
-    if (extra == "") {
-        result = UnBindDevice(pkgName, udidHash);
-    } else {
-        result = UnBindDevice(pkgName, udidHash, extra);
-    }
     return result;
 }
 

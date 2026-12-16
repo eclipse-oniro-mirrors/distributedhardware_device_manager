@@ -26,6 +26,7 @@ namespace DistributedHardware {
 const char* TAG_NET_ID = "NETID";
 const char* TAG_TARGET = "TARGET";
 const char* TAG_APP_OPERATION = DmUiConstants::TAG_APP_OPERATION;
+const char* FILE_INFO = DmUiConstants::TAG_FILE_INFO;
 const char* TAG_APP_NAME = "APPNAME";
 const char* TAG_APP_DESCRIPTION = "APPDESC";
 const char* TAG_GROUPIDS = "GROUPIDLIST";
@@ -35,6 +36,7 @@ const char* TAG_REQUESTER = DmUiConstants::TAG_REQUESTER;
 const char* TAG_LOCAL_DEVICE_TYPE = DmUiConstants::TAG_LOCAL_DEVICE_TYPE;
 const char* TAG_INDEX = "INDEX";
 const char* TAG_SLICE_NUM = "SLICE";
+constexpr size_t MAX_FILE_INFO_LENGTH = 1024 * 1024;
 const char* TAG_IS_AUTH_CODE_READY = "IS_AUTH_CODE_READY";
 const char* TAG_IS_SHOW_DIALOG = "IS_SHOW_DIALOG";
 const char* TAG_TOKEN = "TOKEN";
@@ -106,6 +108,7 @@ void AuthMessageProcessor::GetJsonObj(JsonObject &jsonObj)
         jsonObj[TAG_IS_SHOW_DIALOG] = true;
     }
     jsonObj[TAG_APP_OPERATION] = authRequestContext_->appOperation;
+    jsonObj[FILE_INFO] = authRequestContext_->fileInfo;
     jsonObj[TAG_CUSTOM_DESCRIPTION] = authRequestContext_->customDesc;
     jsonObj[TAG_APP_NAME] = authRequestContext_->appName;
     jsonObj[TAG_APP_DESCRIPTION] = authRequestContext_->appDesc;
@@ -486,6 +489,14 @@ void AuthMessageProcessor::GetAuthReqMessage(JsonObject &json)
     }
     if (IsString(json, TAG_APP_OPERATION)) {
         authResponseContext_->appOperation = json[TAG_APP_OPERATION].Get<std::string>();
+    }
+    if (IsString(json, FILE_INFO)) {
+        std::string fileInfo = json[FILE_INFO].Get<std::string>();
+        if (fileInfo.size() > MAX_FILE_INFO_LENGTH) {
+            LOGE("file info too long, size %{public}zu.", fileInfo.size());
+        } else {
+            authResponseContext_->fileInfo = std::move(fileInfo);
+        }
     }
     if (IsString(json, TAG_CUSTOM_DESCRIPTION)) {
         authResponseContext_->customDesc = json[TAG_CUSTOM_DESCRIPTION].Get<std::string>();
