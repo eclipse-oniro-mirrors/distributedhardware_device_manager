@@ -1121,7 +1121,7 @@ int32_t DeviceManagerService::UnAuthenticateDevice(const std::string &pkgName, c
     uint64_t tokenId = 0;
     int32_t bindLevel = dmServiceImpl_->GetBindLevel(pkgName, std::string(localUdid), udid, tokenId);
     LOGI("get bindlevel %{public}d.", bindLevel);
-    if (bindLevel == INVALIED_BIND_LEVEL) {
+    if (bindLevel == static_cast<int32_t>(INVALIED_BIND_LEVEL)) {
         LOGE("Acl not contain the bindLevel %{public}d.", bindLevel);
         return ERR_DM_FAILED;
     }
@@ -1214,7 +1214,7 @@ int32_t DeviceManagerService::UnBindDevice(const std::string &pkgName, const std
     uint64_t tokenId = 0;
     int32_t bindLevel = dmServiceImpl_->GetBindLevel(pkgName, std::string(localUdid), udid, tokenId);
     LOGI("UnAuthenticateDevice get bindlevel %{public}d.", bindLevel);
-    if (bindLevel == INVALIED_BIND_LEVEL) {
+    if (bindLevel == static_cast<int32_t>(INVALIED_BIND_LEVEL)) {
         LOGE("UnAuthenticateDevice failed, Acl not contain the bindLevel %{public}d.", bindLevel);
         return ERR_DM_FAILED;
     }
@@ -1361,7 +1361,7 @@ int32_t DeviceManagerService::UnBindDevice(const std::string &pkgName, const std
     uint64_t tokenId = 0;
     int32_t bindLevel = dmServiceImpl_->GetBindLevel(pkgName, std::string(localUdid), udid, tokenId);
     LOGI("UnAuthenticateDevice get bindlevel %{public}d.", bindLevel);
-    if (bindLevel == INVALIED_BIND_LEVEL) {
+    if (bindLevel == static_cast<int32_t>(INVALIED_BIND_LEVEL)) {
         LOGE("UnAuthenticateDevice failed, Acl not contain the bindLevel %{public}d.", bindLevel);
         return ERR_DM_FAILED;
     }

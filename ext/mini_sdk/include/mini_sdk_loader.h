@@ -24,8 +24,13 @@ namespace DistributedHardware {
 namespace MiniSdk {
 class LibraryLease final {
 public:
-    explicit LibraryLease(const char *name) : handle_(dlopen(name, RTLD_NOW | RTLD_LOCAL))
+    explicit LibraryLease(const char *name) : handle_(nullptr)
     {
+        if (name == nullptr) {
+            LOGW("mini sdk load failed: library name is null");
+            return;
+        }
+        handle_ = dlopen(name, RTLD_NOW | RTLD_LOCAL);
         if (handle_ == nullptr) {
             const char *error = dlerror();
             LOGW("mini sdk load failed: %{public}s, reason: %{public}s", name,
