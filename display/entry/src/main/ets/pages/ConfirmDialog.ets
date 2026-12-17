@@ -418,7 +418,7 @@ struct ConfirmCustomDialog {
   }
 
   build() {
-    if (this.isProxy && this.isPhone) {
+    if (this.isProxy && (this.isPhone || this.isCar)) {
       GridRow({
         columns: { xs: 4, sm: 8, md: this.isPC ? 24 : 12 },
         gutter: { x: 4 },
