@@ -699,6 +699,13 @@ std::shared_ptr<AuthManagerBase3rd> DeviceManagerServiceImpl3rd::GetCredAuthMgrB
 int32_t DeviceManagerServiceImpl3rd::InitCredAuthMgr(uint32_t tokenId, uint64_t logicalSessionId,
     ProcessInfo3rd processInfo3rd)
 {
+    {
+        std::lock_guard<ffrt::mutex> lock(authMgrMapLock_);
+        if (authMgrMap_.size() >= MAX_NEW_PROC_SESSION_COUNT_TEMP) {
+            LOGE("Other bind session exist, can not start new one. authMgrMap_.size:%{public}zu", authMgrMap_.size());
+            return ERR_DM_AUTH_BUSINESS_BUSY;
+        }
+    }
     std::shared_ptr<AuthManagerBase3rd> authMgr =
         std::make_shared<AuthSinkManagerCred>(softbusConnector_, listener_, hiChainAuthConnector_);
     CleanNotifyCallback cleanNotifyCallback = [=](const auto &logicalSessionId, const auto &connDelayCloseTime,
@@ -718,6 +725,13 @@ int32_t DeviceManagerServiceImpl3rd::InitAuthMgr(bool isSrcSide, uint32_t tokenI
 {
     LOGI("isSrcSide:%{public}d, tokenId: %{public}s",
         isSrcSide, GetAnonyString(std::to_string(tokenId)).c_str());
+    {
+        std::lock_guard<ffrt::mutex> lock(authMgrMapLock_);
+        if (authMgrMap_.size() >= MAX_NEW_PROC_SESSION_COUNT_TEMP) {
+            LOGE("Other bind session exist, can not start new one. authMgrMap_.size:%{public}zu", authMgrMap_.size());
+            return ERR_DM_AUTH_BUSINESS_BUSY;
+        }
+    }
     std::shared_ptr<AuthManagerBase3rd> authMgr = nullptr;
     // Create a new auth_mgr, create authMgr
     if (isSrcSide) {
@@ -750,10 +764,6 @@ int32_t DeviceManagerServiceImpl3rd::AddAuthMgr(uint32_t tokenId, std::shared_pt
     }
     {
         std::lock_guard<ffrt::mutex> lock(authMgrMapLock_);
-        if (authMgrMap_.size() >= MAX_NEW_PROC_SESSION_COUNT_TEMP) {
-            LOGE("Other bind session exist, can not start new one. authMgrMap_.size:%{public}zu", authMgrMap_.size());
-            return ERR_DM_AUTH_BUSINESS_BUSY;
-        }
         authMgrMap_[tokenId] = authMgr;
     }
     return DM_OK;
@@ -1005,6 +1015,13 @@ int32_t DeviceManagerServiceImpl3rd::InitAuthPincodeMgr(bool isSrcSide, uint32_t
     const ProcessInfo3rd &processInfo3rd)
 {
     LOGI("isSrcSide:%{public}d, tokenId: %{public}s", isSrcSide, GetAnonyString(std::to_string(tokenId)).c_str());
+    {
+        std::lock_guard<ffrt::mutex> lock(authMgrMapLock_);
+        if (authMgrMap_.size() >= MAX_NEW_PROC_SESSION_COUNT_TEMP) {
+            LOGE("Other bind session exist, can not start new one. authMgrMap_.size:%{public}zu", authMgrMap_.size());
+            return ERR_DM_AUTH_BUSINESS_BUSY;
+        }
+    }
     std::shared_ptr<AuthManagerBase3rd> authPincodeMgr = nullptr;
     // Create a new auth_pincode_mgr, create authPincodeMgr
     if (isSrcSide) {

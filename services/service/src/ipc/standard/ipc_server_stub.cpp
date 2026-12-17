@@ -72,6 +72,7 @@ DM_IMPLEMENT_SINGLE_INSTANCE(IpcServerStub);
 const bool REGISTER_RESULT = SystemAbility::MakeAndRegisterAbility(&IpcServerStub::GetInstance());
 constexpr int32_t DM_IPC_THREAD_NUM = 32;
 constexpr int32_t MAX_CALLBACK_NUM = 5000;
+constexpr int32_t MAX_LISTENER_NUM_PER_TOKENID = 10;
 constexpr int32_t RECLAIM_DELAY_TIME = 5 * 60 * 1000 * 1000; // 5 minutes
 constexpr int32_t ECHO_COUNT = 2;
 
@@ -457,14 +458,26 @@ int32_t IpcServerStub::RegisterDeviceManagerListener(const ProcessInfo &processI
             dmListener_.erase(processInfo);
         }
     }
+    if (dmListener_.size() > MAX_CALLBACK_NUM || appRecipient_.size() > MAX_CALLBACK_NUM) {
+        LOGE("dmListener_ or appRecipient_ size exceed the limit!");
+        return ERR_DM_FAILED;
+    }
+    if (processInfo.tokenId != 0) {
+        int32_t tokenListenerCount = 0;
+        for (const auto &item : dmListener_) {
+            if (item.first.tokenId == processInfo.tokenId) {
+                tokenListenerCount++;
+            }
+        }
+        if (tokenListenerCount >= MAX_LISTENER_NUM_PER_TOKENID) {
+            LOGE("listener count for tokenId exceed the limit!");
+            return ERR_DM_FAILED;
+        }
+    }
     sptr<AppDeathRecipient> appRecipient = sptr<AppDeathRecipient>(new AppDeathRecipient());
     LOGD("Add death recipient.");
     if (!listener->AsObject()->AddDeathRecipient(appRecipient)) {
         LOGE("AddDeathRecipient Failed");
-    }
-    if (dmListener_.size() > MAX_CALLBACK_NUM || appRecipient_.size() > MAX_CALLBACK_NUM) {
-        LOGE("dmListener_ or appRecipient_ size exceed the limit!");
-        return ERR_DM_FAILED;
     }
     dmListener_[processInfo] = listener;
     appRecipient_[processInfo] = appRecipient;
