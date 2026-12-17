@@ -690,11 +690,11 @@ void DmAuthMessageProcessor::PutNonLnnAclProfile(std::shared_ptr<DmAuthContext> 
         extraData[ACL_LIFE_CYCLE_DAYS] = context->aclLifeCycleDays;
     }
     profile.SetExtraData(extraData.Dump());
-    profile.SetBindLevel(access.bindLevel);
+    profile.SetBindLevel(static_cast<uint32_t>(access.bindLevel));
 
     SetTransmitAccessControlList(context, accesser, accessee);
-    profile.SetBindLevel(access.bindLevel);
-    profile.SetBindType(access.transmitBindType);
+    profile.SetBindLevel(static_cast<uint32_t>(access.bindLevel));
+    profile.SetBindType(static_cast<uint32_t>(access.transmitBindType));
     profile.SetAccessee(accessee);
     profile.SetAccesser(accesser);
 
@@ -723,8 +723,8 @@ void DmAuthMessageProcessor::NotifyNonLnnAclBindResult(std::shared_ptr<DmAuthCon
         }
     } else {
         AuthInfo authInfo;
-        authInfo.bindType = access.transmitBindType;
-        authInfo.bindLevel = access.bindLevel;
+        authInfo.bindType = static_cast<uint32_t>(access.transmitBindType);
+        authInfo.bindLevel = static_cast<uint32_t>(access.bindLevel);
         authInfo.localServiceId = access.serviceId;
         char accesserDeviceIdHash[DM_MAX_DEVICE_ID_LEN] = {0};
         Crypto::GetUdidHash(context->accesser.deviceId, reinterpret_cast<uint8_t*>(accesserDeviceIdHash));
@@ -733,7 +733,7 @@ void DmAuthMessageProcessor::NotifyNonLnnAclBindResult(std::shared_ptr<DmAuthCon
             SoftbusCache::GetInstance().GetNetworkIdFromCache(context->accesser.deviceId, peerDevice.peerNetworkId);
             peerDevice.peerUdid = std::string(accesserDeviceIdHash);
             peerDevice.peerDeviceName = context->accesser.deviceName;
-            peerDevice.bindType = authInfo.bindType;
+            peerDevice.bindType = static_cast<int32_t>(authInfo.bindType);
             peerDevice.isOnline = true;
             context->listener->OnSvrTrustedPeerStateOnlineResult(authInfo, peerDevice);
         }
@@ -767,10 +767,10 @@ int32_t DmAuthMessageProcessor::PutDeviceControlList(std::shared_ptr<DmAuthConte
             extraData[ACL_LIFE_CYCLE_DAYS] = context->aclLifeCycleDays;
         }
         profile.SetExtraData(extraData.Dump());
-        profile.SetBindLevel(access.bindLevel);
+        profile.SetBindLevel(static_cast<uint32_t>(access.bindLevel));
         SetTransmitAccessControlList(context, accesser, accessee);
-        profile.SetBindLevel(access.bindLevel);
-        profile.SetBindType(access.transmitBindType);
+        profile.SetBindLevel(static_cast<uint32_t>(access.bindLevel));
+        profile.SetBindType(static_cast<uint32_t>(access.transmitBindType));
         profile.SetAccessee(accessee);
         profile.SetAccesser(accesser);
         int32_t ret =
@@ -794,7 +794,7 @@ int32_t DmAuthMessageProcessor::PutAccessControlList(std::shared_ptr<DmAuthConte
     SetAccessControlList(context, profile);
     profile.SetTrustDeviceId(trustDeviceId);
     profile.SetDeviceIdHash(access.deviceIdHash);
-    profile.SetBindType(access.lnnBindType);
+    profile.SetBindType(static_cast<uint32_t>(access.lnnBindType));
     profile.SetAccessee(accessee);
     profile.SetAccesser(accesser);
     if (context->isServiceBind) {
@@ -866,10 +866,10 @@ int32_t DmAuthMessageProcessor::PutServiceAccessControlList(std::shared_ptr<DmAu
             extraData[ACL_LIFE_CYCLE_DAYS] = context->aclLifeCycleDays;
         }
         profile.SetExtraData(extraData.Dump());
-        profile.SetBindLevel(context->direction == DM_AUTH_SOURCE ? app.proxyAccesser.bindLevel :
-            app.proxyAccessee.bindLevel);
-        profile.SetBindType(context->direction == DM_AUTH_SOURCE ? context->accesser.transmitBindType :
-            context->accessee.transmitBindType);
+        profile.SetBindLevel(static_cast<uint32_t>(context->direction == DM_AUTH_SOURCE ?
+            app.proxyAccesser.bindLevel : app.proxyAccessee.bindLevel));
+        profile.SetBindType(static_cast<uint32_t>(context->direction == DM_AUTH_SOURCE ?
+            context->accesser.transmitBindType : context->accessee.transmitBindType));
         SetSubjectAccessExtraData(context, app, hasAcl, matchProfile);
         if (hasAcl) {
             LOGE("has acl.");
@@ -916,10 +916,10 @@ int32_t DmAuthMessageProcessor::PutProxyAccessControlList(std::shared_ptr<DmAuth
             extraData[ACL_LIFE_CYCLE_DAYS] = context->aclLifeCycleDays;
         }
         profile.SetExtraData(extraData.Dump());
-        profile.SetBindLevel(context->direction == DM_AUTH_SOURCE ? app.proxyAccesser.bindLevel :
-            app.proxyAccessee.bindLevel);
-        profile.SetBindType(context->direction == DM_AUTH_SOURCE ? context->accesser.transmitBindType :
-            context->accessee.transmitBindType);
+        profile.SetBindLevel(static_cast<uint32_t>(context->direction == DM_AUTH_SOURCE ?
+            app.proxyAccesser.bindLevel : app.proxyAccessee.bindLevel));
+        profile.SetBindType(static_cast<uint32_t>(context->direction == DM_AUTH_SOURCE ?
+            context->accesser.transmitBindType : context->accessee.transmitBindType));
         profile.SetAccessee(accessee);
         profile.SetAccesser(accesser);
         int32_t ret =

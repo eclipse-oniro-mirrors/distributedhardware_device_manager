@@ -2798,8 +2798,8 @@ void DmAuthManager::CompatiblePutAcl()
     Crypto::GetUdidHash(localUdid, reinterpret_cast<uint8_t *>(mUdidHash));
     std::string localUdidHash = static_cast<std::string>(mUdidHash);
     DmAclInfo aclInfo;
-    aclInfo.bindLevel = USER;
-    aclInfo.bindType = DM_POINT_TO_POINT;
+    aclInfo.bindLevel = static_cast<int32_t>(USER);
+    aclInfo.bindType = static_cast<int32_t>(DM_POINT_TO_POINT);
     aclInfo.trustDeviceId = remoteDeviceId_;
     if (action_ == USER_OPERATION_TYPE_ALLOW_AUTH_ALWAYS) {
         aclInfo.authenticationType = ALLOW_AUTH_ALWAYS;
@@ -3005,11 +3005,11 @@ void DmAuthManager::PutAccessControlList()
     Crypto::GetUdidHash(localUdid, reinterpret_cast<uint8_t *>(mUdidHash));
     std::string localUdidHash = static_cast<std::string>(mUdidHash);
     DmAclInfo aclInfo;
-    aclInfo.bindType = DM_ACROSS_ACCOUNT;
+    aclInfo.bindType = static_cast<int32_t>(DM_ACROSS_ACCOUNT);
     CHECK_NULL_VOID(authResponseContext_);
     if (authResponseContext_->localAccountId == "ohosAnonymousUid" ||
         authResponseContext_->remoteAccountId == "ohosAnonymousUid") {
-        aclInfo.bindType = DM_POINT_TO_POINT;
+        aclInfo.bindType = static_cast<int32_t>(DM_POINT_TO_POINT);
         authForm_ = DmAuthForm::PEER_TO_PEER;
     }
     aclInfo.bindLevel = authResponseContext_->bindLevel;
