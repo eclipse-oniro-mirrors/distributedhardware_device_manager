@@ -61,7 +61,9 @@ void DMCommTool::Init()
 {
     LOGI("DMCommTool");
     eventQueue_ = std::make_shared<ffrt::queue>(EVENT_TASK);
-    dmTransportPtr_ = std::make_shared<DMTransport>(shared_from_this());
+    if (dmTransportPtr_ == nullptr) {
+        dmTransportPtr_ = std::make_shared<DMTransport>(shared_from_this());
+    }
     std::shared_ptr<AppExecFwk::EventRunner> runner = AppExecFwk::EventRunner::Create(true);
     eventHandler_ = std::make_shared<DMCommTool::DMCommToolEventHandler>(runner, shared_from_this());
     dmTransportPtr_->Init();

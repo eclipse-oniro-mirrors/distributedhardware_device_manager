@@ -15,6 +15,7 @@
 
 #include "UTTest_relationship_sync_mgr.h"
 
+#include "dm_comm_tool.h"
 #include "dm_constants.h"
 
 namespace OHOS {
@@ -1816,6 +1817,27 @@ HWTEST_F(ReleationShipSyncMgrTest, ToJson_FromJson_001, testing::ext::TestSize.L
 
     RelationShipChangeMsg parsed = ReleationShipSyncMgr::GetInstance().ParseTrustRelationShipChange(json);
     EXPECT_EQ(parsed.userId, 100);
+}
+
+/**
+ * @tc.name: Init_001
+ * @tc.desc: Verify DMCommTool Init does not recreate DMTransport when dmTransportPtr_ already exists.
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(ReleationShipSyncMgrTest, Init_001, testing::ext::TestSize.Level1)
+{
+    std::shared_ptr<DMCommTool> dmCommTool = DMCommTool::GetInstance();
+    ASSERT_NE(dmCommTool, nullptr);
+    dmCommTool->Init();
+    std::shared_ptr<DMTransport> transportPtrBefore = dmCommTool->GetDMTransportPtr();
+    EXPECT_NE(transportPtrBefore, nullptr);
+
+    dmCommTool->Init();
+
+    std::shared_ptr<DMTransport> transportPtrAfter = dmCommTool->GetDMTransportPtr();
+    EXPECT_NE(transportPtrAfter, nullptr);
+    EXPECT_EQ(transportPtrAfter, transportPtrBefore);
 }
 }
 } // namespace DistributedHardware

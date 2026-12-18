@@ -435,7 +435,10 @@ int32_t DMTransport::StartSocketInner(const std::string &rmtNetworkId, int32_t &
         .dataType = DATA_TYPE_BYTES
     };
     OnSocketOpened(socket, peerSocketInfo);
-    sourceSocketIds_.insert(socket);
+    {
+        std::lock_guard<ffrt::mutex> lock(rmtSocketIdMtx_);
+        sourceSocketIds_.insert(socket);
+    }
     socketId = socket;
     return DM_OK;
 }
