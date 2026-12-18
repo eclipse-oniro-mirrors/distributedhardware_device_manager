@@ -1375,10 +1375,8 @@ void DMCommTool::ProcessReceiveRspForegroundAccount(const std::shared_ptr<InnerC
 
     std::vector<ForegroundAccountInfo> peerForegroundAccounts;
     for (const auto &account : foregroundAccountMsg.foregroundAccounts) {
-        char accountIdHash[DM_MAX_DEVICE_ID_LEN] = {0};
-        if (Crypto::GetAccountIdHash7(account.accountId, reinterpret_cast<uint8_t *>(accountIdHash)) == DM_OK) {
-            peerForegroundAccounts.push_back(ForegroundAccountInfo(account.userId, std::string(accountIdHash)));
-        }
+        // accountId is already hashed by the sender, use it directly without re-hashing
+        peerForegroundAccounts.push_back(ForegroundAccountInfo(account.userId, account.accountId));
     }
     DeviceManagerService::GetInstance().ProcessSyncForegroundAccount(peerForegroundAccounts, rmtUdid);
 
