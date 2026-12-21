@@ -53,6 +53,7 @@ void IpcServerStubTest::TearDownTestCase()
 }
 
 namespace {
+constexpr int32_t MAX_CALLBACK_NUM = 5000;
 /**
  * @tc.name: OnStop_001
  * @tc.desc: 1. Call IpcServerStub OnStop
@@ -1221,6 +1222,183 @@ HWTEST_F(IpcServerStubTest, OnRemoteRequest_011, testing::ext::TestSize.Level0)
     ASSERT_NE(ret, DM_OK);
     ASSERT_EQ(IpcServerStub::GetInstance().runningIpcCount_.load(), 0);
     IpcServerStub::GetInstance().CancelIdleCriticalTask();
+}
+
+/**
+ * @tc.name: RegisterDeviceManagerListener_006
+ * @tc.desc: 1. Set tokenId to non-zero value
+ *           2. Register 10 listeners with same tokenId but different pkgName
+ *           3. check all ret is DM_OK
+ *           4. Register 11th listener with same tokenId
+ *           5. check ret is ERR_DM_FAILED (per-tokenId limit exceeded)
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(IpcServerStubTest, RegisterDeviceManagerListener_006, testing::ext::TestSize.Level0)
+{
+    const uint32_t tokenId = 1000;
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+    // 1. Register 10 listeners with same tokenId but different pkgName
+    for (int i = 0; i < 10; ++i) {
+        ProcessInfo processInfo;
+        processInfo.pkgName = "com.ohos.test.token." + std::to_string(i);
+        processInfo.userId = 100;
+        processInfo.tokenId = tokenId;
+        sptr<IpcClientStub> listener = sptr<IpcClientStub>(new IpcClientStub());
+        int ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo, listener);
+        ASSERT_EQ(ret, DM_OK);
+    }
+    // 2. Register 11th listener with same tokenId, expect failure
+    ProcessInfo processInfo;
+    processInfo.pkgName = "com.ohos.test.token.10";
+    processInfo.userId = 100;
+    processInfo.tokenId = tokenId;
+    sptr<IpcClientStub> listener = sptr<IpcClientStub>(new IpcClientStub());
+    int ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo, listener);
+    ASSERT_EQ(ret, ERR_DM_FAILED);
+    // 3. Cleanup
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+}
+
+/**
+ * @tc.name: RegisterDeviceManagerListener_007
+ * @tc.desc: 1. Set tokenId to non-zero value
+ *           2. Register listener with tokenId, check ret is DM_OK
+ *           3. Register another listener with different tokenId, check ret is DM_OK
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(IpcServerStubTest, RegisterDeviceManagerListener_007, testing::ext::TestSize.Level0)
+{
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+    // 1. Register listener with tokenId 2000
+    ProcessInfo processInfo1;
+    processInfo1.pkgName = "com.ohos.test.token.a";
+    processInfo1.userId = 100;
+    processInfo1.tokenId = 2000;
+    sptr<IpcClientStub> listener1 = sptr<IpcClientStub>(new IpcClientStub());
+    int ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo1, listener1);
+    ASSERT_EQ(ret, DM_OK);
+    // 2. Register listener with different tokenId 2001
+    ProcessInfo processInfo2;
+    processInfo2.pkgName = "com.ohos.test.token.b";
+    processInfo2.userId = 100;
+    processInfo2.tokenId = 2001;
+    sptr<IpcClientStub> listener2 = sptr<IpcClientStub>(new IpcClientStub());
+    ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo2, listener2);
+    ASSERT_EQ(ret, DM_OK);
+    // 3. Cleanup
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+}
+
+/**
+ * @tc.name: RegisterDeviceManagerListener_008
+ * @tc.desc: 1. Pre-populate dmListener_ to exceed MAX_CALLBACK_NUM (5000), appRecipient_ under limit
+ *           2. Call RegisterDeviceManagerListener with new processInfo
+ *           3. check ret is ERR_DM_FAILED (dmListener_ size exceeded, appRecipient_ not)
+ *           Combination: dmListener_ exceed = true, appRecipient_ exceed = false
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(IpcServerStubTest, RegisterDeviceManagerListener_008, testing::ext::TestSize.Level0)
+{
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+    // 1. Pre-populate dmListener_ to exceed MAX_CALLBACK_NUM, appRecipient_ stays empty
+    for (int32_t i = 0; i <= MAX_CALLBACK_NUM; ++i) {
+        ProcessInfo pi;
+        pi.pkgName = "com.ohos.test.dm.overflow." + std::to_string(i);
+        pi.userId = i;
+        IpcServerStub::GetInstance().dmListener_[pi] = nullptr;
+    }
+    ASSERT_TRUE(IpcServerStub::GetInstance().dmListener_.size() > static_cast<size_t>(MAX_CALLBACK_NUM));
+    ASSERT_TRUE(IpcServerStub::GetInstance().appRecipient_.size() <= static_cast<size_t>(MAX_CALLBACK_NUM));
+    // 2. Register a new listener, expect failure
+    ProcessInfo processInfo;
+    processInfo.pkgName = "com.ohos.test.dm.overflow.new";
+    processInfo.userId = 9999;
+    sptr<IpcClientStub> listener = sptr<IpcClientStub>(new IpcClientStub());
+    int ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo, listener);
+    // 3. check ret is ERR_DM_FAILED
+    ASSERT_EQ(ret, ERR_DM_FAILED);
+    // Cleanup
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+}
+
+/**
+ * @tc.name: RegisterDeviceManagerListener_009
+ * @tc.desc: 1. Pre-populate both dmListener_ and appRecipient_ to exceed MAX_CALLBACK_NUM (5000)
+ *           2. Call RegisterDeviceManagerListener with new processInfo
+ *           3. check ret is ERR_DM_FAILED (both sizes exceeded)
+ *           Combination: dmListener_ exceed = true, appRecipient_ exceed = true
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(IpcServerStubTest, RegisterDeviceManagerListener_009, testing::ext::TestSize.Level0)
+{
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+    // 1. Pre-populate both dmListener_ and appRecipient_ to exceed MAX_CALLBACK_NUM
+    for (int32_t i = 0; i <= MAX_CALLBACK_NUM; ++i) {
+        ProcessInfo pi;
+        pi.pkgName = "com.ohos.test.both.overflow." + std::to_string(i);
+        pi.userId = i;
+        IpcServerStub::GetInstance().dmListener_[pi] = nullptr;
+        IpcServerStub::GetInstance().appRecipient_[pi] = nullptr;
+    }
+    ASSERT_TRUE(IpcServerStub::GetInstance().dmListener_.size() > static_cast<size_t>(MAX_CALLBACK_NUM));
+    ASSERT_TRUE(IpcServerStub::GetInstance().appRecipient_.size() > static_cast<size_t>(MAX_CALLBACK_NUM));
+    // 2. Register a new listener, expect failure
+    ProcessInfo processInfo;
+    processInfo.pkgName = "com.ohos.test.both.overflow.new";
+    processInfo.userId = 9999;
+    sptr<IpcClientStub> listener = sptr<IpcClientStub>(new IpcClientStub());
+    int ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo, listener);
+    // 3. check ret is ERR_DM_FAILED
+    ASSERT_EQ(ret, ERR_DM_FAILED);
+    // Cleanup
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+}
+
+/**
+ * @tc.name: RegisterDeviceManagerListener_010
+ * @tc.desc: 1. Pre-populate appRecipient_ to exceed MAX_CALLBACK_NUM (5000), dmListener_ under limit
+ *           2. Call RegisterDeviceManagerListener with new processInfo
+ *           3. check ret is ERR_DM_FAILED (appRecipient_ size exceeded, dmListener_ not)
+ *           Combination: dmListener_ exceed = false, appRecipient_ exceed = true
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(IpcServerStubTest, RegisterDeviceManagerListener_010, testing::ext::TestSize.Level0)
+{
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
+    // 1. Pre-populate appRecipient_ to exceed MAX_CALLBACK_NUM, dmListener_ stays empty
+    for (int32_t i = 0; i <= MAX_CALLBACK_NUM; ++i) {
+        ProcessInfo pi;
+        pi.pkgName = "com.ohos.test.ar.overflow." + std::to_string(i);
+        pi.userId = i;
+        IpcServerStub::GetInstance().appRecipient_[pi] = nullptr;
+    }
+    ASSERT_TRUE(IpcServerStub::GetInstance().dmListener_.size() <= static_cast<size_t>(MAX_CALLBACK_NUM));
+    ASSERT_TRUE(IpcServerStub::GetInstance().appRecipient_.size() > static_cast<size_t>(MAX_CALLBACK_NUM));
+    // 2. Register a new listener, expect failure
+    ProcessInfo processInfo;
+    processInfo.pkgName = "com.ohos.test.ar.overflow.new";
+    processInfo.userId = 9999;
+    sptr<IpcClientStub> listener = sptr<IpcClientStub>(new IpcClientStub());
+    int ret = IpcServerStub::GetInstance().RegisterDeviceManagerListener(processInfo, listener);
+    // 3. check ret is ERR_DM_FAILED
+    ASSERT_EQ(ret, ERR_DM_FAILED);
+    // Cleanup
+    IpcServerStub::GetInstance().dmListener_.clear();
+    IpcServerStub::GetInstance().appRecipient_.clear();
 }
 } // namespace
 } // namespace DistributedHardware

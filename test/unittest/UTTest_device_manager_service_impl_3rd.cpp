@@ -119,5 +119,182 @@ HWTEST_F(DeviceManagerServiceImpl3rdTest, GetCredAuthMgrByMessage_002, testing::
     
     EXPECT_EQ(result, nullptr);
 }
+
+/**
+ * @tc.name: InitAuthMgr_001
+ * @tc.desc: 1. Initialize service
+ *           2. Pre-populate authMgrMap_ to reach MAX_NEW_PROC_SESSION_COUNT_TEMP
+ *           3. Call InitAuthMgr, check ret is ERR_DM_AUTH_BUSINESS_BUSY
+ * @tc.type: FUNC
+ */
+HWTEST_F(DeviceManagerServiceImpl3rdTest, InitAuthMgr_001, testing::ext::TestSize.Level1)
+{
+    auto listener = std::make_shared<MockDeviceManagerServiceListener3rd>();
+    serviceImpl_->Initialize(listener);
+    // Pre-populate authMgrMap_ to reach the limit
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_[TEST_TOKEN_ID] = nullptr;
+    }
+    ProcessInfo3rd processInfo3rd;
+    processInfo3rd.tokenId = TEST_TOKEN_ID + 1;
+    processInfo3rd.processName = TEST_PROCESS_NAME;
+    processInfo3rd.businessName = TEST_BUSINESS_NAME;
+    processInfo3rd.userId = 100;
+    auto ret = serviceImpl_->InitAuthMgr(true, TEST_TOKEN_ID + 1, TEST_LOGICAL_SESSION_ID, processInfo3rd);
+    EXPECT_EQ(ret, ERR_DM_AUTH_BUSINESS_BUSY);
+    // Cleanup
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+}
+
+/**
+ * @tc.name: InitAuthMgr_002
+ * @tc.desc: 1. Initialize service
+ *           2. authMgrMap_ is empty (under the limit)
+ *           3. Call InitAuthMgr, check ret is not ERR_DM_AUTH_BUSINESS_BUSY
+ * @tc.type: FUNC
+ */
+HWTEST_F(DeviceManagerServiceImpl3rdTest, InitAuthMgr_002, testing::ext::TestSize.Level1)
+{
+    auto listener = std::make_shared<MockDeviceManagerServiceListener3rd>();
+    serviceImpl_->Initialize(listener);
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+    ProcessInfo3rd processInfo3rd;
+    processInfo3rd.tokenId = TEST_TOKEN_ID;
+    processInfo3rd.processName = TEST_PROCESS_NAME;
+    processInfo3rd.businessName = TEST_BUSINESS_NAME;
+    processInfo3rd.userId = 100;
+    auto ret = serviceImpl_->InitAuthMgr(true, TEST_TOKEN_ID, TEST_LOGICAL_SESSION_ID, processInfo3rd);
+    EXPECT_NE(ret, ERR_DM_AUTH_BUSINESS_BUSY);
+    // Cleanup
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+}
+
+/**
+ * @tc.name: InitAuthPincodeMgr_001
+ * @tc.desc: 1. Initialize service
+ *           2. Pre-populate authMgrMap_ to reach MAX_NEW_PROC_SESSION_COUNT_TEMP
+ *           3. Call InitAuthPincodeMgr, check ret is ERR_DM_AUTH_BUSINESS_BUSY
+ * @tc.type: FUNC
+ */
+HWTEST_F(DeviceManagerServiceImpl3rdTest, InitAuthPincodeMgr_001, testing::ext::TestSize.Level1)
+{
+    auto listener = std::make_shared<MockDeviceManagerServiceListener3rd>();
+    serviceImpl_->Initialize(listener);
+    // Pre-populate authMgrMap_ to reach the limit
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_[TEST_TOKEN_ID] = nullptr;
+    }
+    ProcessInfo3rd processInfo3rd;
+    processInfo3rd.tokenId = TEST_TOKEN_ID + 1;
+    processInfo3rd.processName = TEST_PROCESS_NAME;
+    processInfo3rd.businessName = TEST_BUSINESS_NAME;
+    processInfo3rd.userId = 100;
+    auto ret = serviceImpl_->InitAuthPincodeMgr(true, TEST_TOKEN_ID + 1, TEST_LOGICAL_SESSION_ID, processInfo3rd);
+    EXPECT_EQ(ret, ERR_DM_AUTH_BUSINESS_BUSY);
+    // Cleanup
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+}
+
+/**
+ * @tc.name: InitAuthPincodeMgr_002
+ * @tc.desc: 1. Initialize service
+ *           2. authMgrMap_ is empty (under the limit)
+ *           3. Call InitAuthPincodeMgr, check ret is not ERR_DM_AUTH_BUSINESS_BUSY
+ * @tc.type: FUNC
+ */
+HWTEST_F(DeviceManagerServiceImpl3rdTest, InitAuthPincodeMgr_002, testing::ext::TestSize.Level1)
+{
+    auto listener = std::make_shared<MockDeviceManagerServiceListener3rd>();
+    serviceImpl_->Initialize(listener);
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+    ProcessInfo3rd processInfo3rd;
+    processInfo3rd.tokenId = TEST_TOKEN_ID;
+    processInfo3rd.processName = TEST_PROCESS_NAME;
+    processInfo3rd.businessName = TEST_BUSINESS_NAME;
+    processInfo3rd.userId = 100;
+    auto ret = serviceImpl_->InitAuthPincodeMgr(true, TEST_TOKEN_ID, TEST_LOGICAL_SESSION_ID, processInfo3rd);
+    EXPECT_NE(ret, ERR_DM_AUTH_BUSINESS_BUSY);
+    // Cleanup
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+}
+
+/**
+ * @tc.name: InitCredAuthMgr_001
+ * @tc.desc: 1. Initialize service
+ *           2. Pre-populate authMgrMap_ to reach MAX_NEW_PROC_SESSION_COUNT_TEMP
+ *           3. Call InitCredAuthMgr, check ret is ERR_DM_AUTH_BUSINESS_BUSY
+ * @tc.type: FUNC
+ */
+HWTEST_F(DeviceManagerServiceImpl3rdTest, InitCredAuthMgr_001, testing::ext::TestSize.Level1)
+{
+    auto listener = std::make_shared<MockDeviceManagerServiceListener3rd>();
+    serviceImpl_->Initialize(listener);
+    // Pre-populate authMgrMap_ to reach the limit
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_[TEST_TOKEN_ID] = nullptr;
+    }
+    ProcessInfo3rd processInfo3rd;
+    processInfo3rd.tokenId = TEST_TOKEN_ID + 1;
+    processInfo3rd.processName = TEST_PROCESS_NAME;
+    processInfo3rd.businessName = TEST_BUSINESS_NAME;
+    processInfo3rd.userId = 100;
+    auto ret = serviceImpl_->InitCredAuthMgr(TEST_TOKEN_ID + 1, TEST_LOGICAL_SESSION_ID, processInfo3rd);
+    EXPECT_EQ(ret, ERR_DM_AUTH_BUSINESS_BUSY);
+    // Cleanup
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+}
+
+/**
+ * @tc.name: InitCredAuthMgr_002
+ * @tc.desc: 1. Initialize service
+ *           2. authMgrMap_ is empty (under the limit)
+ *           3. Call InitCredAuthMgr, check ret is not ERR_DM_AUTH_BUSINESS_BUSY
+ * @tc.type: FUNC
+ */
+HWTEST_F(DeviceManagerServiceImpl3rdTest, InitCredAuthMgr_002, testing::ext::TestSize.Level1)
+{
+    auto listener = std::make_shared<MockDeviceManagerServiceListener3rd>();
+    serviceImpl_->Initialize(listener);
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+    ProcessInfo3rd processInfo3rd;
+    processInfo3rd.tokenId = TEST_TOKEN_ID;
+    processInfo3rd.processName = TEST_PROCESS_NAME;
+    processInfo3rd.businessName = TEST_BUSINESS_NAME;
+    processInfo3rd.userId = 100;
+    auto ret = serviceImpl_->InitCredAuthMgr(TEST_TOKEN_ID, TEST_LOGICAL_SESSION_ID, processInfo3rd);
+    EXPECT_NE(ret, ERR_DM_AUTH_BUSINESS_BUSY);
+    // Cleanup
+    {
+        std::lock_guard<ffrt::mutex> lock(serviceImpl_->authMgrMapLock_);
+        serviceImpl_->authMgrMap_.clear();
+    }
+}
 } // namespace DistributedHardware
 } // namespace OHOS
