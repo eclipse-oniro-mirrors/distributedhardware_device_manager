@@ -15,6 +15,14 @@
     {
       "name": "background",
       "value": "#F2F3F5"
+    },
+    {
+      "name": "car_dialog_bg_color",
+      "value": "#E6202224"
+    },
+    {
+      "name": "car_dialog_font_primary",
+      "value": "#E6000000"
     }
   ]
 }

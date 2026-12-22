@@ -21,6 +21,13 @@ const TAG = '[DeviceManagerUI:PinCode]==>';
 export default class InputUIExtAbility extends UIExtensionAbility {
     onSessionCreate(want: Want, session: UIExtensionContentSession) {
         console.log(TAG, `UIExtAbility onSessionCreate`)
+        const config = this.context.config;
+        if (config) {
+            AppStorage.setOrCreate('fontSizeScale', config.fontSizeScale);
+            if (config.colorMode !== undefined) {
+                AppStorage.setOrCreate('colorMode', config.colorMode);
+            }
+        }
         if (want.parameters && want.parameters.pinCode) {
             AppStorage.setOrCreate('pinCode', want.parameters.pinCode);
         }
@@ -36,6 +43,8 @@ export default class InputUIExtAbility extends UIExtensionAbility {
             session.loadContent('pages/PinDialogWearable', storage);
         } else if (deviceInfo.deviceType === 'tv') {
             session.loadContent('pages/PinDialogTv', storage);
+        } else if (deviceInfo.deviceType === 'car') {
+            session.loadContent('pages/PinDialogCar', storage);
         } else {
             session.loadContent('pages/PinDialog', storage);
         }

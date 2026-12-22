@@ -21,6 +21,10 @@ const TAG: string = '[DeviceManagerUI:Input]==>'
 export default class InputUIExtAbility extends UIExtensionAbility {
     onSessionCreate(want: Want, session: UIExtensionContentSession) {
         console.log(TAG, `UIExtAbility onSessionCreate`)
+        const config = this.context.config;
+        if (config) {
+            AppStorage.setOrCreate('fontSizeScale', config.fontSizeScale);
+        }
         if (want.parameters && want.parameters.targetDeviceName) {
             AppStorage.setOrCreate('targetDeviceName', want.parameters.targetDeviceName);
         }

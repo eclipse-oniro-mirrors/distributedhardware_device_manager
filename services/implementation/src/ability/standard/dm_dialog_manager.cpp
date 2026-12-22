@@ -201,6 +201,7 @@ void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
         if (!PrepareDisplayLocked(generation)) {
             return;
         }
+        ResetDialogAttr();
         JsonObject jsonObject(param);
         if (!jsonObject.IsDiscarded()) {
             if (IsString(jsonObject, DmUiConstants::TAG_REQUESTER)) {
@@ -235,32 +236,31 @@ void DmDialogManager::ShowServiceBindConfirmDialog(const std::string &param)
 void DmDialogManager::ShowConfirmDialog(const std::string &param)
 {
     const auto generation = uiGeneration_.load();
-    std::string deviceName = "";
-    std::string appOperationStr = "";
-    std::string customDescriptionStr = "";
-    std::string hostPkgLabel = "";
-    int32_t deviceType = -1;
     {
         std::lock_guard<ffrt::mutex> lock(mutex_);
         if (!PrepareDisplayLocked(generation)) {
             return;
         }
+        ResetDialogAttr();
         JsonObject jsonObject(param);
         if (!jsonObject.IsDiscarded()) {
             if (IsString(jsonObject, DmUiConstants::TAG_REQUESTER)) {
-                deviceName = jsonObject[DmUiConstants::TAG_REQUESTER].Get<std::string>();
+                deviceName_ = jsonObject[DmUiConstants::TAG_REQUESTER].Get<std::string>();
             }
             if (IsString(jsonObject, DmUiConstants::TAG_APP_OPERATION)) {
-                appOperationStr = jsonObject[DmUiConstants::TAG_APP_OPERATION].Get<std::string>();
+                appOperationStr_ = jsonObject[DmUiConstants::TAG_APP_OPERATION].Get<std::string>();
             }
             if (IsString(jsonObject, DmUiConstants::TAG_CUSTOM_DESCRIPTION)) {
-                customDescriptionStr = jsonObject[DmUiConstants::TAG_CUSTOM_DESCRIPTION].Get<std::string>();
+                customDescriptionStr_ = jsonObject[DmUiConstants::TAG_CUSTOM_DESCRIPTION].Get<std::string>();
             }
             if (IsInt32(jsonObject, DmUiConstants::TAG_LOCAL_DEVICE_TYPE)) {
-                deviceType = jsonObject[DmUiConstants::TAG_LOCAL_DEVICE_TYPE].Get<std::int32_t>();
+                deviceType_ = jsonObject[DmUiConstants::TAG_LOCAL_DEVICE_TYPE].Get<std::int32_t>();
             }
             if (IsString(jsonObject, DmUiConstants::TAG_HOST_PKGLABEL)) {
-                hostPkgLabel = jsonObject[DmUiConstants::TAG_HOST_PKGLABEL].Get<std::string>();
+                hostPkgLabel_ = jsonObject[DmUiConstants::TAG_HOST_PKGLABEL].Get<std::string>();
+            }
+            if (IsInt32(jsonObject, TAG_USER_ID)) {
+                userId_ = jsonObject[TAG_USER_ID].Get<std::int32_t>();
             }
             if (IsBool(jsonObject, PARAM_KEY_IS_PROXY_BIND)) {
                 isProxyBind_ = jsonObject[PARAM_KEY_IS_PROXY_BIND].Get<bool>();
@@ -275,26 +275,28 @@ void DmDialogManager::ShowConfirmDialog(const std::string &param)
 
         bundleName_ = DM_UI_BUNDLE_NAME;
         abilityName_ = CONFIRM_ABILITY_NAME;
-        deviceName_ = std::move(deviceName);
-        appOperationStr_ = std::move(appOperationStr);
-        customDescriptionStr_ = std::move(customDescriptionStr);
-        deviceType_ = deviceType;
-        hostPkgLabel_ = std::move(hostPkgLabel);
         DisplayLocked();
     }
 }
 
 void DmDialogManager::ShowPinDialog(const std::string &param)
 {
+    ShowPinDialogWithUserId(param, -1);
+}
+
+void DmDialogManager::ShowPinDialogWithUserId(const std::string &param, int32_t userId)
+{
     const auto generation = uiGeneration_.load();
-    ffrt::submit([this, generation, param]() {
+    ffrt::submit([this, generation, param, userId]() {
         std::lock_guard lock(mutex_);
         if (!PrepareDisplayLocked(generation)) {
             return;
         }
+        ResetDialogAttr();
         bundleName_ = DM_UI_BUNDLE_NAME;
         abilityName_ = PIN_ABILITY_NAME;
         pinCode_ = param;
+        userId_ = userId;
         DisplayLocked();
     },
         ffrt::task_attr().name("pinDialog"));
@@ -302,14 +304,21 @@ void DmDialogManager::ShowPinDialog(const std::string &param)
 
 void DmDialogManager::ShowInputDialog(const std::string &param)
 {
+    ShowInputDialogWithUserId(param, -1);
+}
+
+void DmDialogManager::ShowInputDialogWithUserId(const std::string &param, int32_t userId)
+{
     const auto generation = uiGeneration_.load();
     std::lock_guard lock(mutex_);
     if (!PrepareDisplayLocked(generation)) {
         return;
     }
+    ResetDialogAttr();
     targetDeviceName_ = param;
     bundleName_ = DM_UI_BUNDLE_NAME;
     abilityName_ = INPUT_ABILITY_NAME;
+    userId_ = userId;
     DisplayLocked();
 }
 

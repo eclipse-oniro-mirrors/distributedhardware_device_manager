@@ -22,37 +22,58 @@ const TAG: string = '[DeviceManagerUI:Confirm]==>'
 export default class ConfirmUIExtAbility extends UIExtensionAbility {
     onSessionCreate(want: Want, session: UIExtensionContentSession) {
         console.log(TAG, `UIExtAbility onSessionCreate`)
+        const config = this.context.config;
+        if (config) {
+            AppStorage.setOrCreate('fontSizeScale', config.fontSizeScale);
+            if (config.colorMode !== undefined) {
+                AppStorage.setOrCreate('colorMode', config.colorMode);
+                console.info(TAG, `onSessionCreate init colorMode: ${config.colorMode}`);
+            }
+        }
+        AppStorage.setOrCreate('deviceName', '');
+        AppStorage.setOrCreate('appOperationStr', '');
+        AppStorage.setOrCreate('customDescriptionStr', '');
+        AppStorage.setOrCreate('hostPkgLabel', '');
+        AppStorage.setOrCreate('appUserData', '');
+        AppStorage.setOrCreate('serviceUserData', '');
+        AppStorage.setOrCreate('title', '');
+        AppStorage.setOrCreate('isProxyBind', false);
+        AppStorage.setOrCreate('isServiceBind', false);
+        AppStorage.setOrCreate('deviceType', -1);
+        AppStorage.setOrCreate('metaType', 11);
         if (want.parameters == undefined) {
             return;
         }
-        if (want.parameters.deviceName) {
+        if (want.parameters.deviceName !== undefined) {
             AppStorage.setOrCreate('deviceName', want.parameters.deviceName);
         }
-        if (want.parameters.appOperationStr) {
+        if (want.parameters.appOperationStr !== undefined) {
             AppStorage.setOrCreate('appOperationStr', want.parameters.appOperationStr);
         }
-        if (want.parameters.customDescriptionStr) {
+        if (want.parameters.customDescriptionStr !== undefined) {
             AppStorage.setOrCreate('customDescriptionStr', want.parameters.customDescriptionStr);
         }
-        if (want.parameters.deviceType) {
+        if (want.parameters.deviceType !== undefined) {
             AppStorage.setOrCreate('deviceType', want.parameters.deviceType);
         }
-        if (want.parameters.hostPkgLabel) {
+        if (want.parameters.hostPkgLabel !== undefined) {
             AppStorage.setOrCreate('hostPkgLabel', want.parameters.hostPkgLabel);
         }
-        if (want.parameters.isProxyBind) {
-            AppStorage.setOrCreate('isProxyBind', want.parameters.isProxyBind);
+        if (want.parameters.isProxyBind !== undefined) {
+            AppStorage.setOrCreate('isProxyBind',
+                want.parameters.isProxyBind === true || want.parameters.isProxyBind === 'true');
         }
-        if (want.parameters.appUserData) {
+        if (want.parameters.appUserData !== undefined) {
             AppStorage.setOrCreate('appUserData', want.parameters.appUserData);
         }
-        if (want.parameters.isServiceBind) {
-            AppStorage.setOrCreate('isServiceBind', want.parameters.isServiceBind);
+        if (want.parameters.isServiceBind !== undefined) {
+            AppStorage.setOrCreate('isServiceBind',
+                want.parameters.isServiceBind === true || want.parameters.isServiceBind === 'true');
         }
-        if (want.parameters.title) {
+        if (want.parameters.title !== undefined) {
             AppStorage.setOrCreate('title', want.parameters.title);
         }
-        if(want.parameters.serviceUserData){
+        if (want.parameters.serviceUserData !== undefined) {
             AppStorage.setOrCreate('serviceUserData', want.parameters.serviceUserData);
         }
         if (want.parameters.metaType != undefined) {
@@ -62,12 +83,12 @@ export default class ConfirmUIExtAbility extends UIExtensionAbility {
             'session': session
         }
         let storage: LocalStorage = new LocalStorage(param);
-        if(AppStorage.get('isServiceBind') != null ? AppStorage.get('isServiceBind') as boolean:false) {
-            session.loadContent('pages/ConfirmDialogServe', storage);
-        } else if (deviceInfo.deviceType === 'wearable') {
+        if (deviceInfo.deviceType === 'wearable') {
             session.loadContent('pages/ConfirmDialogWearable', storage);
         } else if (deviceInfo.deviceType === 'tv') {
             session.loadContent('pages/ConfirmDialogTv', storage);
+        } else if (deviceInfo.deviceType === 'car') {
+            session.loadContent('pages/ConfirmDialogCar', storage);
         } else {
             session.loadContent('pages/ConfirmDialog', storage);
         }
@@ -86,6 +107,10 @@ export default class ConfirmUIExtAbility extends UIExtensionAbility {
 
     onConfigurationUpdate(newConfig: Configuration): void {
         AppStorage.setOrCreate('fontSizeScale', newConfig.fontSizeScale);
-        console.info('test_log', `onConfigurationUpdate fontSizeScale: ${newConfig.fontSizeScale}`);
+        if (newConfig.colorMode !== undefined) {
+            AppStorage.setOrCreate('colorMode', newConfig.colorMode);
+        }
+        console.info('test_log',
+            `onConfigurationUpdate fontSizeScale: ${newConfig.fontSizeScale}, colorMode: ${newConfig.colorMode}`);
     }
 }

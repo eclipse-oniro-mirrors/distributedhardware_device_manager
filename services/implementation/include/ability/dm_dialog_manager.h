@@ -40,7 +40,9 @@ public:
     void ShowConfirmDialog(const std::string &param);
     void ShowServiceBindConfirmDialog(const std::string &param);
     void ShowPinDialog(const std::string &param);
+    void ShowPinDialogWithUserId(const std::string &param, int32_t userId);
     void ShowInputDialog(const std::string &param);
+    void ShowInputDialogWithUserId(const std::string &param, int32_t userId);
     void CloseDialog();
     void Finish();
 
