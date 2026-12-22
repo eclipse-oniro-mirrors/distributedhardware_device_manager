@@ -795,19 +795,19 @@ void DmDeviceStateManager::DeleteOffLineTimer(const std::string &peerUdid)
 void DmDeviceStateManager::StartEventThread()
 {
     LOGD("begin");
-    eventTask_.threadRunning_.store(true);
-    eventTask_.queueThread_ = std::thread([this]() { this->ThreadLoop(); });
+    eventTask_.threadRunning.store(true);
+    eventTask_.queueThread = std::thread([this]() { this->ThreadLoop(); });
     LOGD("complete");
 }
 
 void DmDeviceStateManager::StopEventThread()
 {
     LOGI("begin");
-    eventTask_.threadRunning_.store(false);
-    eventTask_.queueCond_.notify_all();
-    eventTask_.queueFullCond_.notify_all();
-    if (eventTask_.queueThread_.joinable()) {
-        eventTask_.queueThread_.join();
+    eventTask_.threadRunning.store(false);
+    eventTask_.queueCond.notify_all();
+    eventTask_.queueFullCond.notify_all();
+    if (eventTask_.queueThread.joinable()) {
+        eventTask_.queueThread.join();
     }
     LOGI("complete");
 }

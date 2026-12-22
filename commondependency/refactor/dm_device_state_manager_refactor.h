@@ -65,12 +65,12 @@ private:
 };
 
 typedef struct NotifyTask {
-    std::thread queueThread_;
-    std::condition_variable queueCond_;
-    std::condition_variable queueFullCond_;
-    std::mutex queueMtx_;
+    std::thread queueThread;
+    std::condition_variable queueCond;
+    std::condition_variable queueFullCond;
+    std::mutex queueMtx;
     std::queue<std::shared_ptr<NotifyEvent>> queue_;
-    std::atomic<bool> threadRunning_ { false };
+    std::atomic<bool> threadRunning { false };
 } NotifyTask;
 
 class DmDeviceStateManager final : public ISoftbusStateCallback,
