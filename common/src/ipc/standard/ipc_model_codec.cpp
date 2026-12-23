@@ -652,6 +652,7 @@ bool IpcModelCodec::EncodeDmSrvDiscParam(const DmDiscoveryServiceParam &param, M
     bRet = (bRet && parcel.WriteInt32(param.freq));
     bRet = (bRet && parcel.WriteInt32(param.medium));
     bRet = (bRet && parcel.WriteInt32(param.mode));
+    bRet = (bRet && parcel.WriteString(param.serviceExtraData));
     return bRet;
 }
 
@@ -669,6 +670,7 @@ bool IpcModelCodec::DecodeDmSrvDiscParam(MessageParcel &parcel, DmDiscoveryServi
     int32_t mode = 0;
     READ_HELPER_RET(parcel, Int32, mode, false);
     param.mode = static_cast<DMSrvDiscoveryMode>(mode);
+    READ_HELPER_RET(parcel, String, param.serviceExtraData, false);
     return true;
 }
 

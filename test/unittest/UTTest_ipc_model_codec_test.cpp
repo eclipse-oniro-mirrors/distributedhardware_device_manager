@@ -1084,6 +1084,64 @@ HWTEST_F(IpcModelCodecTest, Encode3rdDeviceInfo_003, testing::ext::TestSize.Leve
     EXPECT_EQ(IpcModelCodec::Encode3rdDeviceInfo(info, parcel), false);
 }
 
+/**
+ * @tc.name: EncodeDmSrvDiscParam_004
+ * @tc.desc: EncodeDmSrvDiscParam with serviceExtraData
+ *           Step 1: Prepare DmDiscoveryServiceParam with JSON text serviceExtraData
+ *           Step 2: Call EncodeDmSrvDiscParam then DecodeDmSrvDiscParam
+ *           Step 3: Verify serviceExtraData is transparently passed through symmetric codec
+ * @tc.type: FUNC
+ */
+HWTEST_F(IpcModelCodecTest, EncodeDmSrvDiscParam_004, testing::ext::TestSize.Level1)
+{
+    DmDiscoveryServiceParam param;
+    param.serviceName = "testService4";
+    param.serviceType = "testType4";
+    param.serviceDisplayName = "Test Service Display 4";
+    param.freq = DmExchangeFreq::DM_MID;
+    param.medium = DMSrvMediumType::SERVICE_MEDIUM_TYPE_BLE;
+    param.mode = DMSrvDiscoveryMode::SERVICE_PUBLISH_MODE_ACTIVE;
+    param.serviceExtraData = R"({"scene":"cast","extraId":12345})";
+
+    MessageParcel parcel;
+    bool ret = IpcModelCodec::EncodeDmSrvDiscParam(param, parcel);
+    EXPECT_EQ(ret, true);
+
+    DmDiscoveryServiceParam decodedParam;
+    bool decodeRet = IpcModelCodec::DecodeDmSrvDiscParam(parcel, decodedParam);
+    EXPECT_EQ(decodeRet, true);
+    EXPECT_EQ(decodedParam.serviceExtraData, param.serviceExtraData);
+    EXPECT_TRUE(decodedParam == param);
+}
+
+/**
+ * @tc.name: EncodeDmSrvDiscParam_005
+ * @tc.desc: EncodeDmSrvDiscParam with empty serviceExtraData
+ *           Step 1: Prepare DmDiscoveryServiceParam with default empty serviceExtraData
+ *           Step 2: Call EncodeDmSrvDiscParam then DecodeDmSrvDiscParam
+ *           Step 3: Verify empty serviceExtraData is still encoded/decoded symmetrically
+ * @tc.type: FUNC
+ */
+HWTEST_F(IpcModelCodecTest, EncodeDmSrvDiscParam_005, testing::ext::TestSize.Level1)
+{
+    DmDiscoveryServiceParam param;
+    param.serviceName = "testService5";
+    param.serviceType = "testType5";
+    param.serviceDisplayName = "Test Service Display 5";
+    param.freq = DmExchangeFreq::DM_LOW;
+    param.medium = DMSrvMediumType::SERVICE_MEDIUM_TYPE_AUTO;
+    param.mode = DMSrvDiscoveryMode::SERVICE_PUBLISH_MODE_PASSIVE;
+
+    MessageParcel parcel;
+    bool ret = IpcModelCodec::EncodeDmSrvDiscParam(param, parcel);
+    EXPECT_EQ(ret, true);
+
+    DmDiscoveryServiceParam decodedParam;
+    bool decodeRet = IpcModelCodec::DecodeDmSrvDiscParam(parcel, decodedParam);
+    EXPECT_EQ(decodeRet, true);
+    EXPECT_TRUE(decodedParam.serviceExtraData.empty());
+    EXPECT_TRUE(decodedParam == param);
+}
 
 } // namespace DistributedHardware
 } // namespace OHOS
