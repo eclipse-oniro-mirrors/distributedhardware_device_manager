@@ -41,5 +41,15 @@ void DmDialogManager::ShowInputDialog(const std::string &param)
         mock->ShowInputDialog(param);
     }
 }
+
+void DmDialogManager::ShowPinDialogWithUserId(const std::string &param, int32_t)
+{
+    ShowPinDialog(param);
+}
+
+void DmDialogManager::ShowInputDialogWithUserId(const std::string &param, int32_t)
+{
+    ShowInputDialog(param);
+}
 } // namespace DistributedHardware
 } // namespace OHOS

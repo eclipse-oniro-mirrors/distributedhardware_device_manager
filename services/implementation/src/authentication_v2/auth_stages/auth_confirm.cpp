@@ -1540,15 +1540,20 @@ bool AuthSinkConfirmState::ProcessUserOption(std::shared_ptr<DmAuthContext> cont
     }
     auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
     auto target = context->isServiceBind ? SERVICE_USER_DATA : APP_USER_DATA;
-    if (authorizeInfo.empty() && !context->IsCallingProxyAsSubject) {
-        LOGE("no proxy data");
-        targetList.clear();
-        return false;
-    }
     JsonObject jsonObj;
     jsonObj.Parse(authorizeInfo);
-    if (jsonObj.IsDiscarded() || !jsonObj.Contains(target) ||
-        !IsArray(jsonObj, target)) {
+    bool hasDetail = !jsonObj.IsDiscarded() && jsonObj.Contains(target) && IsArray(jsonObj, target);
+    if (!hasDetail) {
+        if ((context->confirmOperation == UiAction::USER_OPERATION_TYPE_ALLOW_AUTH ||
+            context->confirmOperation == UiAction::USER_OPERATION_TYPE_ALLOW_AUTH_ALWAYS) &&
+            !targetList.empty()) {
+            return true;
+        }
+        if (authorizeInfo.empty() && !context->IsCallingProxyAsSubject) {
+            LOGE("no proxy data");
+            targetList.clear();
+            return false;
+        }
         targetList.clear();
         LOGE("no subject proxy data");
         return context->IsCallingProxyAsSubject;

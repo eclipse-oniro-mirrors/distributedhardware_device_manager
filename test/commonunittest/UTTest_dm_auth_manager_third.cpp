@@ -41,6 +41,7 @@ static int32_t g_trustNumber = 0;
 static std::string g_accountId = "";
 static std::string g_createSimpleMessageReturnDataStr = "{}";
 static std::string g_inputDialogDeviceName;
+static int32_t g_inputDialogUserId = -1;
 
 namespace OHOS {
 namespace DistributedHardware {
@@ -62,6 +63,12 @@ bool DmAuthManager::IsScreenLocked()
 void DmDialogManager::ShowInputDialog(const std::string &param)
 {
     g_inputDialogDeviceName = param;
+}
+
+void DmDialogManager::ShowInputDialogWithUserId(const std::string &param, int32_t userId)
+{
+    g_inputDialogDeviceName = param;
+    g_inputDialogUserId = userId;
 }
 
 bool SoftbusConnector::CheckIsOnline(const std::string &targetDeviceId)
@@ -133,6 +140,7 @@ void DmAuthManagerTest::TearDown()
     g_isIdenticalAccountReturnBoolValue = false;
     g_leftAclNumber = 0;
     g_inputDialogDeviceName.clear();
+    g_inputDialogUserId = -1;
 }
 void DmAuthManagerTest::SetUpTestCase()
 {
@@ -157,6 +165,7 @@ HWTEST_F(DmAuthManagerTest, ShowStartAuthDialog001, testing::ext::TestSize.Level
     authManager_->ShowStartAuthDialog();
     ASSERT_TRUE(authManager_->pincodeDialogEverShown_);
     EXPECT_EQ(g_inputDialogDeviceName, authManager_->authResponseContext_->targetDeviceName);
+    EXPECT_EQ(g_inputDialogUserId, authManager_->authResponseContext_->localUserId);
 }
 
 HWTEST_F(DmAuthManagerTest, ShowStartAuthDialog002, testing::ext::TestSize.Level0)

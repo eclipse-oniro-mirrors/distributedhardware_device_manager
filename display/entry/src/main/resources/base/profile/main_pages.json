@@ -3,10 +3,12 @@
     "pages/ConfirmDialog",
     "pages/ConfirmDialogServe",
     "pages/PinDialog",
+    "pages/PinDialogCar",
     "pages/InputPinDialog",
     "pages/BluetoothDialog",
     "pages/ConfirmDialogTv",
     "pages/ConfirmDialogWearable",
+    "pages/ConfirmDialogCar",
     "pages/PinDialogWearable",
     "pages/PinDialogTv",
     "pages/InputPinDialogWearable"

@@ -22,6 +22,7 @@ import mediaQuery from '@ohos.mediaquery';
 import i18n from '@ohos.i18n';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import window from '@ohos.window';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 
 let dmClass: deviceManager.DeviceManager | null;
 let TAG = '[DeviceManagerUI:ConfirmDialog]==>';
@@ -45,7 +46,7 @@ interface AppSendData {
   bundleName: string;
 }
 
-@CustomDialog
+@Component
 struct ConfirmCustomDialog {
   @State peerAppOperation: string = '';
   @State peerCustomDescription: string = '';
@@ -65,6 +66,7 @@ struct ConfirmCustomDialog {
   @State currentOrientation: window.Orientation = window.Orientation.UNSPECIFIED;
   @State marginValue: number = 0;
   @State fontSizeScale: number = AppStorage.get('fontSizeScale') as number;
+  @StorageProp('colorMode') @Watch('onColorModeChange') colorMode: number = 0;
   @State isPhone: boolean = false;
   @State isPC: boolean = false;
   @State isTablet: boolean = false;
@@ -77,7 +79,6 @@ struct ConfirmCustomDialog {
   @State symbolHeight: number = 0;
   @State extraInfo: string = '';
 
-  controller ?: CustomDialogController;
   listener: mediaQuery.MediaQueryListener = mediaQuery.matchMediaSync('(orientation: landscape)');
 
   private updateOrientation() {
@@ -232,6 +233,11 @@ struct ConfirmCustomDialog {
     clearInterval(this.times);
   }
 
+  onColorModeChange(): void {
+    console.log(TAG + 'colorMode changed to: ' + this.colorMode);
+    this.setMarginValue();
+  }
+
   onAllowOnce() {
     console.log('allow once')
     if (dmClass == null) {
@@ -299,6 +305,14 @@ struct ConfirmCustomDialog {
     this.isCar = Constant.isCar();
   }
   
+  private getCappedFontSize(baseSize: number): string {
+    let scale: number = (this.fontSizeScale > 0) ? this.fontSizeScale : 1;
+    if (scale > 2) {
+      scale = 2;
+    }
+    return (baseSize * scale) + 'vp';
+  }
+
   // fontSizeScale means senior mode display magnification scale
   setMarginValue(): void {
     if ((this.fontSizeScale >= 1) && (this.fontSizeScale < 1.75)) {
@@ -418,7 +432,7 @@ struct ConfirmCustomDialog {
   }
 
   build() {
-    if (this.isProxy && (this.isPhone || this.isCar)) {
+    if (this.isProxy && this.isPhone) {
       GridRow({
         columns: { xs: 4, sm: 8, md: this.isPC ? 24 : 12 },
         gutter: { x: 4 },
@@ -432,6 +446,7 @@ struct ConfirmCustomDialog {
                   this.Symbol();
                   Column() {
                     Text(this.title)
+                      .maxFontScale(2)
                       .textAlign(TextAlign.Center)
                       .fontSize(this.fontSize)
                       .fontWeight(FontWeight.Bold)
@@ -457,6 +472,7 @@ struct ConfirmCustomDialog {
                     Scroll(){
                       Column(){
                         Text(this.peerCustomDescription)
+                          .maxFontScale(2)
                           .textAlign(TextAlign.Center)
                           .fontColor($r('sys.color.font_primary'))
                           .fontSize($r('sys.float.Body_L'))
@@ -477,6 +493,7 @@ struct ConfirmCustomDialog {
                                   Column() {
                                     Column() {
                                       Text(app.hostPkgLabel)
+                                        .maxFontScale(2)
                                         .fontSize($r('sys.float.Body_L'))
                                         .fontColor($r('sys.color.font_primary'))
                                         .textAlign(TextAlign.Start)
@@ -487,6 +504,7 @@ struct ConfirmCustomDialog {
                                     .margin({ top: this.marginValue, bottom: 2 })
                                     Column() {
                                       Text(app.bundleInfo)
+                                        .maxFontScale(2)
                                         .fontSize($r('sys.float.Body_M'))
                                         .fontColor($r('sys.color.font_secondary'))
                                         .textAlign(TextAlign.Start)
@@ -551,6 +569,7 @@ struct ConfirmCustomDialog {
                     
                   Column() {
                     Button($r('app.string.dm_allow_always'))
+                      .maxFontScale(2)
                       .margin({ top: 0, bottom: 4 })
                       .padding({ top: 8, bottom: 8 })
                       .type(ButtonType.ROUNDED_RECTANGLE)
@@ -580,6 +599,7 @@ struct ConfirmCustomDialog {
                       .accessibilityLevel('yes')
   
                     Button($r('app.string.dm_allow_this_time'))
+                      .maxFontScale(2)
                       .margin({ bottom: 4 })
                       .padding({ top: 8, bottom: 8 })
                       .type(ButtonType.ROUNDED_RECTANGLE)
@@ -609,6 +629,7 @@ struct ConfirmCustomDialog {
                       .accessibilityLevel('yes')
   
                     Button($r('app.plural.dm_not_allow', this.secondsNum, this.secondsNum))
+                      .maxFontScale(2)
                       .padding({ top: 8, bottom: 8 })
                       .fontColor($r('sys.color.ohos_id_color_text_primary_activated'))
                       .defaultFocus(true)
@@ -662,9 +683,7 @@ struct ConfirmCustomDialog {
                 })
                 .height('auto')
                 .clip(true)
-                .backgroundColor($r('sys.color.mask_fourth'))
                 .borderRadius($r('sys.float.alert_container_shape'))
-                .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
               } else if (this.currentOrientation === window.Orientation.LANDSCAPE) {
                 Column(){
                   this.Symbol();
@@ -672,6 +691,7 @@ struct ConfirmCustomDialog {
                     Column() {
                       Column() {
                         Text(this.title)
+                          .maxFontScale(2)
                           .textAlign(TextAlign.Center)
                           .fontSize(this.fontSize)
                           .fontWeight(FontWeight.Bold)
@@ -690,6 +710,7 @@ struct ConfirmCustomDialog {
                       .accessibilityLevel('yes')
   
                       Text(this.peerCustomDescription)
+                        .maxFontScale(2)
                         .textAlign(TextAlign.Center)
                         .fontColor($r('sys.color.font_primary'))
                         .fontSize($r('sys.float.Body_L'))
@@ -710,6 +731,7 @@ struct ConfirmCustomDialog {
                               Column() {
                                 Column() {
                                   Text(app.hostPkgLabel)
+                                    .maxFontScale(2)
                                   .fontSize($r('sys.float.Body_L'))
                                     .fontColor($r('sys.color.font_primary'))
                                     .textAlign(TextAlign.Start)
@@ -720,6 +742,7 @@ struct ConfirmCustomDialog {
                                   .margin({ top: this.marginValue, bottom: 2 })
                                 Column() {
                                   Text(app.bundleInfo)
+                                    .maxFontScale(2)
                                     .fontSize($r('sys.float.Body_M'))
                                     .fontColor($r('sys.color.font_secondary'))
                                     .textAlign(TextAlign.Start)
@@ -765,6 +788,7 @@ struct ConfirmCustomDialog {
                       .scrollBar(BarState.On)
   
                       Button($r('app.string.dm_allow_always'))
+                        .maxFontScale(2)
                         .margin({ top: 4, bottom: 4, right: 4, left: 4 })
                         .padding({ top: 8, bottom: 8 })
                         .type(ButtonType.ROUNDED_RECTANGLE)
@@ -794,6 +818,7 @@ struct ConfirmCustomDialog {
                         .accessibilityLevel('yes')
                           
                       Button($r('app.string.dm_allow_this_time'))
+                      .maxFontScale(2)
                       .margin({ bottom: 4, right: 4, left: 4 })
                         .padding({ top: 8, bottom: 8 })
                         .type(ButtonType.ROUNDED_RECTANGLE)
@@ -823,6 +848,7 @@ struct ConfirmCustomDialog {
                         .accessibilityLevel('yes')
   
                       Button($r('app.plural.dm_not_allow', this.secondsNum, this.secondsNum))
+                        .maxFontScale(2)
                         .margin({ bottom: 8, right: 4, left: 4 })
                         .padding({ top: 8, bottom: 8 })
                         .type(ButtonType.ROUNDED_RECTANGLE)
@@ -877,9 +903,7 @@ struct ConfirmCustomDialog {
                 .width(400)
                 .height(266)
                 .clip(true)
-                .backgroundColor($r('sys.color.mask_fourth'))
                 .borderRadius($r('sys.float.alert_container_shape'))
-                .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
               }
             } else if (this.isFolded === display.FoldStatus.FOLD_STATUS_EXPANDED ||
               this.isFolded === display.FoldStatus.FOLD_STATUS_HALF_FOLDED) {
@@ -887,6 +911,7 @@ struct ConfirmCustomDialog {
                 this.Symbol();
                 Column() {
                   Text(this.title)
+                    .maxFontScale(2)
                     .textAlign(TextAlign.Center)
                     .fontSize(this.fontSize)
                     .fontWeight(FontWeight.Bold)
@@ -912,6 +937,7 @@ struct ConfirmCustomDialog {
                   Scroll() {
                     Column() {
                       Text(this.peerCustomDescription)
+                        .maxFontScale(2)
                         .textAlign(TextAlign.Center)
                         .fontColor($r('sys.color.font_primary'))
                         .fontSize($r('sys.float.Body_L'))
@@ -930,6 +956,7 @@ struct ConfirmCustomDialog {
                                 Column() {
                                   Column() {
                                     Text(app.hostPkgLabel)
+                                      .maxFontScale(2)
                                       .fontSize($r('sys.float.Body_L'))
                                       .fontColor($r('sys.color.font_primary'))
                                       .textAlign(TextAlign.Start)
@@ -940,6 +967,7 @@ struct ConfirmCustomDialog {
                                     .margin({ top: this.marginValue, bottom: 2 })
                                   Column() {
                                     Text(app.bundleInfo)
+                                      .maxFontScale(2)
                                       .fontSize($r('sys.float.Body_M'))
                                       .fontColor($r('sys.color.font_secondary'))
                                       .textAlign(TextAlign.Start)
@@ -1001,6 +1029,7 @@ struct ConfirmCustomDialog {
   
                 Column() {
                   Button($r('app.string.dm_allow_always'))
+                    .maxFontScale(2)
                     .margin({ top: 0, bottom: 4 })
                     .padding({ top: 8, bottom: 8 })
                     .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1030,6 +1059,7 @@ struct ConfirmCustomDialog {
                     .accessibilityLevel('yes')
   
                   Button($r('app.string.dm_allow_this_time'))
+                    .maxFontScale(2)
                     .margin({ bottom: 4 })
                     .padding({ top: 8, bottom: 8 })
                     .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1059,6 +1089,7 @@ struct ConfirmCustomDialog {
                     .accessibilityLevel('yes')
   
                   Button($r('app.plural.dm_not_allow', this.secondsNum, this.secondsNum))
+                    .maxFontScale(2)
                     .padding({ top: 8, bottom: 8 })
                     .fontColor($r('sys.color.ohos_id_color_text_primary_activated'))
                     .defaultFocus(true)
@@ -1110,9 +1141,7 @@ struct ConfirmCustomDialog {
               .width(400)
               .height('auto')
               .clip(true)
-              .backgroundColor($r('sys.color.mask_fourth'))
               .borderRadius($r('sys.float.alert_container_shape'))
-              .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
             }
           } else {
             if (this.currentOrientation === window.Orientation.PORTRAIT) {
@@ -1120,6 +1149,7 @@ struct ConfirmCustomDialog {
                 this.Symbol();
                 Column() {
                   Text(this.title)
+                    .maxFontScale(2)
                     .textAlign(TextAlign.Center)
                     .fontSize(this.fontSize)
                     .fontWeight(FontWeight.Bold)
@@ -1145,6 +1175,7 @@ struct ConfirmCustomDialog {
                   Scroll(){
                     Column(){
                       Text(this.peerCustomDescription)
+                        .maxFontScale(2)
                         .textAlign(TextAlign.Center)
                         .fontColor($r('sys.color.font_primary'))
                         .fontSize($r('sys.float.Body_L'))
@@ -1164,6 +1195,7 @@ struct ConfirmCustomDialog {
                                 Column() {
                                   Column() {
                                     Text(app.hostPkgLabel)
+                                      .maxFontScale(2)
                                       .fontSize($r('sys.float.Body_L'))
                                       .fontColor($r('sys.color.font_primary'))
                                       .textAlign(TextAlign.Start)
@@ -1174,6 +1206,7 @@ struct ConfirmCustomDialog {
                                   .margin({ top: this.marginValue, bottom: 2 })
                                   Column() {
                                     Text(app.bundleInfo)
+                                      .maxFontScale(2)
                                       .fontSize($r('sys.float.Body_M'))
                                       .fontColor($r('sys.color.font_secondary'))
                                       .textAlign(TextAlign.Start)
@@ -1235,6 +1268,7 @@ struct ConfirmCustomDialog {
   
                 Column() {
                   Button($r('app.string.dm_allow_always'))
+                    .maxFontScale(2)
                     .margin({ top: 0, bottom: 4 })
                     .padding({ top: 8, bottom: 8 })
                     .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1264,6 +1298,7 @@ struct ConfirmCustomDialog {
                     .accessibilityLevel('yes')
   
                   Button($r('app.string.dm_allow_this_time'))
+                    .maxFontScale(2)
                     .margin({ bottom: 4 })
                     .padding({ top: 8, bottom: 8 })
                     .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1293,6 +1328,7 @@ struct ConfirmCustomDialog {
                     .accessibilityLevel('yes')
   
                   Button($r('app.plural.dm_not_allow', this.secondsNum, this.secondsNum))
+                    .maxFontScale(2)
                     .padding({ top: 8, bottom: 8 })
                     .fontColor($r('sys.color.ohos_id_color_text_primary_activated'))
                     .defaultFocus(true)
@@ -1346,9 +1382,7 @@ struct ConfirmCustomDialog {
               })
               .height('auto')
               .clip(true)
-              .backgroundColor($r('sys.color.mask_fourth'))
               .borderRadius($r('sys.float.alert_container_shape'))
-              .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
             } else if (this.currentOrientation === window.Orientation.LANDSCAPE) {
               Column(){
                 this.Symbol();
@@ -1356,6 +1390,7 @@ struct ConfirmCustomDialog {
                   Column() {
                     Column() {
                       Text(this.title)
+                        .maxFontScale(2)
                         .textAlign(TextAlign.Center)
                         .fontSize(this.fontSize)
                         .fontWeight(FontWeight.Bold)
@@ -1374,6 +1409,7 @@ struct ConfirmCustomDialog {
                     .accessibilityLevel('yes')
   
                     Text(this.peerCustomDescription)
+                      .maxFontScale(2)
                       .textAlign(TextAlign.Center)
                       .fontColor($r('sys.color.font_primary'))
                       .fontSize($r('sys.float.Body_L'))
@@ -1394,6 +1430,7 @@ struct ConfirmCustomDialog {
                             Column() {
                               Column() {
                                 Text(app.hostPkgLabel)
+                                  .maxFontScale(2)
                                   .fontSize($r('sys.float.Body_L'))
                                   .fontColor($r('sys.color.font_primary'))
                                   .textAlign(TextAlign.Start)
@@ -1404,6 +1441,7 @@ struct ConfirmCustomDialog {
                               .margin({ top: this.marginValue, bottom: 2 })
                               Column() {
                                 Text(app.bundleInfo)
+                                  .maxFontScale(2)
                                   .fontSize($r('sys.float.Body_M'))
                                   .fontColor($r('sys.color.font_secondary'))
                                   .textAlign(TextAlign.Start)
@@ -1449,6 +1487,7 @@ struct ConfirmCustomDialog {
                     .scrollBar(BarState.Off)
   
                     Button($r('app.string.dm_allow_always'))
+                      .maxFontScale(2)
                       .margin({ top: 4, bottom: 4, right: 4, left: 4 })
                       .padding({ top: 8, bottom: 8 })
                       .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1478,6 +1517,7 @@ struct ConfirmCustomDialog {
                       .accessibilityLevel('yes')
   
                     Button($r('app.string.dm_allow_this_time'))
+                      .maxFontScale(2)
                       .margin({ bottom: 4, right: 4, left: 4 })
                       .padding({ top: 8, bottom: 8 })
                       .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1507,6 +1547,7 @@ struct ConfirmCustomDialog {
                       .accessibilityLevel('yes')
                                           
                     Button($r('app.plural.dm_not_allow', this.secondsNum, this.secondsNum))
+                      .maxFontScale(2)
                       .margin({ bottom: 8, right: 4, left: 4 })
                       .padding({ top: 8, bottom: 8 })
                       .type(ButtonType.ROUNDED_RECTANGLE)
@@ -1561,9 +1602,7 @@ struct ConfirmCustomDialog {
               .width(400)
               .height(266)
               .clip(true)
-              .backgroundColor($r('sys.color.mask_fourth'))
               .borderRadius($r('sys.float.alert_container_shape'))
-              .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
             }
           }
         }
@@ -1578,20 +1617,19 @@ struct ConfirmCustomDialog {
       GridRow({
         columns: { xs: 4, sm: 8, md: this.isPC ? 24 : 12 },
         gutter: { x: 4 },
-        breakpoints: { value: ['600vp', '840vp'] }
+        breakpoints: { value: ['600vp', '840vp'], reference: BreakpointsReference.ComponentSize }
       }) {
         GridCol({ span: { xs: 4, sm: 4, md: this.isPC ? 6 : 4 }, offset: { sm: 2, md: this.isPC ? 9 : 4 } }) {
-          Column() {
-            this.Symbol();
+          Scroll() {
             Column() {
-              Text(this.title)
+              this.Symbol();
+              Column() {
+                Text(this.title)
+                  .maxFontScale(2)
                 .textAlign(TextAlign.Center)
-                .fontSize($r('sys.float.ohos_id_text_size_dialog_tittle'))
+                .fontSize(this.getCappedFontSize(20))
                 .fontWeight(FontWeight.Bold)
                 .fontColor($r('sys.color.ohos_id_color_text_primary'))
-                .minFontSize(11)
-                .maxFontSize($r('sys.float.ohos_id_text_size_dialog_tittle'))
-                .heightAdaptivePolicy(TextHeightAdaptivePolicy.LAYOUT_CONSTRAINT_FIRST)
                 .lineHeight(this.isTibetanLanguages() ? 22 : 0)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .width('auto')
@@ -1603,11 +1641,12 @@ struct ConfirmCustomDialog {
             })
             Column() {
               Text(this.peerCustomDescription)
+                .maxFontScale(2)
                 .textAlign(TextAlign.Start)
                 .fontColor($r('sys.color.ohos_id_color_text_secondary'))
                 .fontWeight(FontWeight.Regular)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .fontSize($r('sys.float.ohos_id_text_size_body2'))
+                .fontSize(this.getCappedFontSize(14))
                 .maxLines(2)
                 .width('auto')
                 .lineHeight(this.isTibetanLanguages() ? 22 : 0)
@@ -1616,9 +1655,11 @@ struct ConfirmCustomDialog {
             }.margin({
               bottom: 16, left: 24, right: 24
             })
-            
+
             Column() {
               Button($r('app.string.dm_allow_always'))
+                .maxFontScale(2)
+                .fontSize(this.getCappedFontSize(16))
                 .margin({ bottom: 4 })
                 .padding({ top: 8, bottom: 8 })
                 .onClick(() => {
@@ -1644,6 +1685,8 @@ struct ConfirmCustomDialog {
                   }
                 })
               Button($r('app.string.dm_allow_this_time'))
+                .maxFontScale(2)
+                .fontSize(this.getCappedFontSize(16))
                 .margin({ bottom: 4 })
                 .padding({ top: 8, bottom: 8 })
                 .onClick(() => {
@@ -1669,6 +1712,8 @@ struct ConfirmCustomDialog {
                   }
                 })     
               Button($r('app.plural.dm_not_allow', this.secondsNum, this.secondsNum))
+                .maxFontScale(2)
+                .fontSize(this.getCappedFontSize(16))
                 .margin({ left: 16, right: 16 })
                 .padding({ top: 8, bottom: 8 })
                 .fontColor($r('sys.color.ohos_id_color_text_primary_activated'))
@@ -1710,13 +1755,17 @@ struct ConfirmCustomDialog {
               right: 16,
               bottom: this.isPC ? 24 : 8
             })
+            }
+            .width('100%')
+            .borderRadius($r('sys.float.ohos_id_corner_radius_dialog'))
           }
-          .borderRadius($r('sys.float.ohos_id_corner_radius_dialog'))
-          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK)
-          .margin({ left: $r('sys.float.ohos_id_dialog_margin_start'), right: $r('sys.float.ohos_id_dialog_margin_end') })
+          .scrollable(ScrollDirection.Vertical)
+          .scrollBar(BarState.Auto)
+          .constraintSize({ maxHeight: '90%' })
+          .width('100%')
         }
       }
-      .constraintSize({ maxHeight: '90%' })
+      .constraintSize({ maxWidth: 400, maxHeight: '90%' })
     }
   }
 }
@@ -1724,17 +1773,38 @@ struct ConfirmCustomDialog {
 @Entry
 @Component
 struct dialogPlusPage {
-  dialogController: CustomDialogController = new CustomDialogController({
-    builder: ConfirmCustomDialog(),
-    autoCancel: false,
-    onWillDismiss: () => {
-      this.onWillDismiss()
-    },
-    alignment: DialogAlignment.Center,
-    offset: { dx: 0, dy: 0 },
-    customStyle: true,
-    maskColor: $r('sys.color.ohos_id_color_mask_thin')
-  });
+  private customDialogId: number = 0;
+
+  @Builder
+  buildConfirmDialog() {
+    ConfirmCustomDialog();
+  }
+
+  private openConfirmDialog(): void {
+    try {
+      console.log(TAG + 'openCustomDialog start');
+      this.getUIContext().getPromptAction().openCustomDialog({
+        builder: () => {
+          this.buildConfirmDialog();
+        },
+        onWillDismiss: (dismissDialogAction: DismissDialogAction) => {
+          console.log(TAG + 'onWillDismiss reason: ' + dismissDialogAction.reason);
+        },
+        alignment: DialogAlignment.Center,
+        offset: { dx: 0, dy: 0 },
+        isModal: true,
+        maskColor: $r('sys.color.ohos_id_color_mask_thin'),
+        systemMaterial: new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THICK })
+      }).then((dialogId: number) => {
+        console.log(TAG + 'openCustomDialog success id: ' + dialogId);
+        this.customDialogId = dialogId;
+      }).catch((err: Error) => {
+        console.log(TAG + 'openCustomDialog failed: ' + JSON.stringify(err));
+      });
+    } catch (err) {
+      console.log(TAG + 'openCustomDialog exception: ' + JSON.stringify(err));
+    }
+  }
 
   initStatue() {
     if (dmClass) {
@@ -1761,16 +1831,6 @@ struct dialogPlusPage {
       })
   }
 
-  onWillDismiss() {
-    console.log(TAG + 'onWillDismiss: ' + ACTION_CANCEL_AUTH)
-    const param = {
-      'META_TYPE': metaType
-    };
-    const jsonStr = JSON.stringify(param);
-    this.setUserOperation(ACTION_CANCEL_AUTH, jsonStr);
-    this.destruction();
-  }
-
   setUserOperation(operation: number, param: string) {
     console.log(TAG + 'setUserOperation: ' + operation)
     if (dmClass == null) {
@@ -1790,6 +1850,14 @@ struct dialogPlusPage {
   }
 
   destruction() {
+    if (this.customDialogId) {
+      try {
+        this.getUIContext().getPromptAction().closeCustomDialog(this.customDialogId);
+      } catch (err) {
+        console.log(TAG + 'closeCustomDialog failed: ' + JSON.stringify(err));
+      }
+      this.customDialogId = 0;
+    }
     let session = AppStorage.get<UIExtensionContentSession>('ConfirmSession');
     if (session) {
       session.terminateSelf();
@@ -1810,6 +1878,12 @@ struct dialogPlusPage {
   }
 
   build() {
-    Column(this.dialogController.open())
+    Column() {
+    }
+  }
+
+  aboutToAppear(): void {
+    console.log(TAG + 'dialogPlusPage aboutToAppear, open confirm dialog');
+    this.openConfirmDialog();
   }
 }

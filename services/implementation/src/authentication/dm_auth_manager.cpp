@@ -65,6 +65,7 @@ const char* IS_NEED_JOIN_LNN = "IsNeedJoinLnn";
 constexpr const char* NEED_JOIN_LNN = "0";
 constexpr const char* NO_NEED_JOIN_LNN = "1";
 constexpr const char* PUT_SESSION_KEY_ASYNC_TASK = "PutSessionKeyAsyncTask";
+constexpr const char* TAG_USER_ID = "userId";
 
 // clone task timeout map
 const std::map<std::string, int32_t> TASK_TIME_OUT_MAP = {
@@ -1902,6 +1903,7 @@ void DmAuthManager::ShowConfigDialog()
     jsonObj[TAG_LOCAL_DEVICE_TYPE] = authResponseContext_->deviceTypeId;
     jsonObj[TAG_REQUESTER] = authResponseContext_->deviceName;
     jsonObj[TAG_HOST_PKGLABEL] = authResponseContext_->hostPkgLabel;
+    jsonObj[TAG_USER_ID] = authResponseContext_->localUserId;
     const std::string params = jsonObj.Dump();
     char localDeviceId[DEVICE_UUID_LENGTH] = {0};
     GetDevUdid(localDeviceId, DEVICE_UUID_LENGTH);
@@ -1946,7 +1948,8 @@ void DmAuthManager::ShowAuthInfoDialog(bool authDeviceError)
         LOGE("ReportAuthPullPinBox failed");
     }
     pincodeDialogEverShown_ = true;
-    DmDialogManager::GetInstance().ShowPinDialog(authResponseContext_->code);
+    DmDialogManager::GetInstance().ShowPinDialogWithUserId(authResponseContext_->code,
+        authResponseContext_->localUserId);
 }
 
 //LCOV_EXCL_START
@@ -1990,7 +1993,8 @@ void DmAuthManager::ShowStartAuthDialog()
     }
 
     pincodeDialogEverShown_ = true;
-    DmDialogManager::GetInstance().ShowInputDialog(authResponseContext_->targetDeviceName);
+    DmDialogManager::GetInstance().ShowInputDialogWithUserId(authResponseContext_->targetDeviceName,
+        authResponseContext_->localUserId);
 }
 //LCOV_EXCL_STOP
 
