@@ -19,7 +19,7 @@ import deviceInfo from '@ohos.deviceInfo';
 import Constant from '../common/constant';
 import i18n from '@ohos.i18n';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
-import { uiMaterial } from '@kit.ArkUI';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 
 let dmClass: deviceManager.DeviceManager | null;
 let TAG = '[DeviceManagerUI:PinDialog]==>';

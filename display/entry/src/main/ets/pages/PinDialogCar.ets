@@ -19,8 +19,7 @@ import deviceInfo from '@ohos.deviceInfo';
 import Constant from '../common/constant';
 import i18n from '@ohos.i18n';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
-import { uiMaterial } from '@kit.ArkUI';
-import { hdsMaterial } from '@kit.UIDesignKit';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 
 let dmClass: deviceManager.DeviceManager | null;
 let TAG = '[DeviceManagerUI:PinDialogCar]==>';
@@ -243,12 +242,11 @@ struct PinCustomDialogCar {
 @Component
 struct PinDialogCarPage {
   private customDialogId: number = 0;
-  @State isNewMaterialSupported: boolean = hdsMaterial.getSystemMaterialTypes().length > 0;
 
   @Builder
   buildPinDialog() {
     PinCustomDialogCar({
-      useFallbackBg: !this.isNewMaterialSupported,
+      useFallbackBg: false,
       closeDialog: () => { this.closeDialog(); }
     });
   }
@@ -268,9 +266,7 @@ struct PinDialogCarPage {
         width: 446,
         isModal: true,
         maskColor: $r('sys.color.ohos_id_color_mask_thin'),
-        systemMaterial: this.isNewMaterialSupported
-          ? new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.ULTRA_THICK })
-          : undefined,
+        systemMaterial: new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.ULTRA_THICK }),
         backgroundColor: Color.Transparent,
         cornerRadius: 32
       }).then((dialogId: number) => {

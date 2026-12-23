@@ -22,7 +22,7 @@ import mediaQuery from '@ohos.mediaquery';
 import i18n from '@ohos.i18n';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import window from '@ohos.window';
-import { uiMaterial } from '@kit.ArkUI';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 
 let dmClass: deviceManager.DeviceManager | null;
 let TAG = '[DeviceManagerUI:ConfirmDialog]==>';

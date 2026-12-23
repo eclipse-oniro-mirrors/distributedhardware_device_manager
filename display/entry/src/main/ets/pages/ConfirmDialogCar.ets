@@ -22,8 +22,7 @@ import mediaQuery from '@ohos.mediaquery';
 import i18n from '@ohos.i18n';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import window from '@ohos.window';
-import { uiMaterial } from '@kit.ArkUI';
-import { hdsMaterial } from '@kit.UIDesignKit';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 
 let dmClass: deviceManager.DeviceManager | null;
 let TAG = '[DeviceManagerUI:ConfirmDialog]==>';
@@ -477,11 +476,10 @@ struct ConfirmCustomDialog {
 @Component
 struct dialogPlusPage {
   private customDialogId: number = 0;
-  @State isNewMaterialSupported: boolean = hdsMaterial.getSystemMaterialTypes().length > 0;
 
   @Builder
   buildConfirmDialog() {
-    ConfirmCustomDialog({ useFallbackBg: !this.isNewMaterialSupported });
+    ConfirmCustomDialog({ useFallbackBg: false });
   }
 
   private openConfirmDialog(): void {
@@ -500,9 +498,7 @@ struct dialogPlusPage {
         maskColor: $r('sys.color.ohos_id_color_mask_thin'),
         width: 446,
         backgroundColor: Color.Transparent,
-        systemMaterial: this.isNewMaterialSupported
-          ? new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.ULTRA_THICK })
-          : undefined,
+        systemMaterial: new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.ULTRA_THICK }),
         cornerRadius: 32
       }).then((dialogId: number) => {
         console.log(TAG + 'openCustomDialog success id: ' + dialogId);

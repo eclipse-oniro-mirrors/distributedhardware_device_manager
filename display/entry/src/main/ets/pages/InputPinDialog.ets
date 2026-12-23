@@ -24,7 +24,7 @@ import common from '@ohos.app.ability.common';
 import i18n from '@ohos.i18n';
 import window from '@ohos.window';
 import uiExtensionHost from '@ohos.uiExtensionHost';
-import { uiMaterial } from '@kit.ArkUI';
+import uiMaterial from '@ohos.arkui.uiMaterial';
 
 let dmClass: deviceManager.DeviceManager | null;
 let TAG = '[DeviceManagerUI:InputPinDialog]==>'

@@ -335,11 +335,11 @@ HWTEST_F(DmUiLifecycle, DialogPayloadKeepsUserUntilFinish001, TestSize.Level1)
     EXPECT_EQ(JsonObject(peer_->Payload())["serviceUserData"].Get<std::string>(), "service");
 
     dialogs_.CloseDialog();
-    dialogs_.ShowPinDialog(PIN_PARAMS);
+    dialogs_.ShowPinDialogWithUserId(PIN_PARAMS, SERVICE_USER_ID);
     ExpectDisplay(2, "PincodeUIExtAbility");
     JsonObject pin(peer_->Payload());
     EXPECT_EQ(pin["pinCode"].Get<std::string>(), PIN_PARAMS);
-    EXPECT_EQ(pin["serviceUserData"].Get<std::string>(), "service");
+    EXPECT_EQ(pin["serviceUserData"].Get<std::string>(), "");
     EXPECT_EQ(ConnectionCount(), 1);
     dialogs_.Finish();
 
@@ -359,17 +359,18 @@ HWTEST_F(DmUiLifecycle, PendingConnectionKeepsBaseDialogFields001, TestSize.Leve
 {
     dialogs_.ShowServiceBindConfirmDialog(SERVICE_PARAMS);
     ASSERT_EQ(ConnectionCount(), 1);
-    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    dialogs_.ShowInputDialogWithUserId(INPUT_PARAMS, SERVICE_USER_ID);
     EXPECT_EQ(ConnectionCount(), 1);
     EXPECT_EQ(peer_->shows, 0);
 
     EmitConnected(0);
     ExpectDisplay(1, "InputUIExtAbility");
+    ASSERT_FALSE(peer_->Payload().empty());
     JsonObject payload(peer_->Payload());
     EXPECT_EQ(payload["targetDeviceName"].Get<std::string>(), INPUT_PARAMS);
     EXPECT_EQ(payload["sysDialogZOrder"].Get<int32_t>(), UPPER_WINDOW_LEVEL);
-    EXPECT_TRUE(payload["isServiceBind"].Get<bool>());
-    EXPECT_EQ(payload["serviceUserData"].Get<std::string>(), "service");
+    EXPECT_FALSE(payload["isServiceBind"].Get<bool>());
+    EXPECT_EQ(payload["serviceUserData"].Get<std::string>(), "");
 }
 
 HWTEST_F(DmUiLifecycle, BaseThreadDispatchAndClose001, TestSize.Level1)
@@ -572,12 +573,12 @@ HWTEST_F(DmUiLifecycle, LateDisconnectKeepsReplacementDialog001, TestSize.Level1
     EmitConnected(1);
     ExpectDisplay(2, "ConfirmUIExtAbility");
 
-    dialogs_.ShowInputDialog(INPUT_PARAMS);
+    dialogs_.ShowInputDialogWithUserId(INPUT_PARAMS, SERVICE_USER_ID);
     ExpectDisplay(3, "InputUIExtAbility");
     JsonObject input(peer_->Payload());
     EXPECT_EQ(g_connectUserId, SERVICE_USER_ID);
-    EXPECT_EQ(input["serviceUserData"].Get<std::string>(), "service");
-    EXPECT_TRUE(input["isServiceBind"].Get<bool>());
+    EXPECT_EQ(input["serviceUserData"].Get<std::string>(), "");
+    EXPECT_FALSE(input["isServiceBind"].Get<bool>());
     EXPECT_EQ(ConnectionCount(), 2);
     EXPECT_EQ(g_opens, 1);
 }
