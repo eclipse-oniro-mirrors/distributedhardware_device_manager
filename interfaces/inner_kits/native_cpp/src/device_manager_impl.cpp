@@ -1879,7 +1879,7 @@ int32_t DeviceManagerImpl::RegisterDiscoveryCallback(const std::string &pkgName,
         return ERR_DM_INPUT_PARA_INVALID;
     }
     std::lock_guard<std::recursive_mutex> autoLock(subMapLock);
-    LOGI("pkgName: %{public}s", pkgName.c_str());
+    LOGD("pkgName: %{public}s", pkgName.c_str());
     uint16_t subscribeId = AddDiscoveryCallback(pkgName, discoverParam, callback);
     discoverParam.emplace(PARAM_KEY_SUBSCRIBE_ID, std::to_string(subscribeId));
     std::string discParaStr = ConvertMapToJsonString(discoverParam);
@@ -1901,7 +1901,7 @@ int32_t DeviceManagerImpl::RegisterDiscoveryCallback(const std::string &pkgName,
         LOGE("Failed with ret %{public}d", ret);
         return ret;
     }
-    LOGI("end");
+    LOGD("end");
     return DM_OK;
 }
 
@@ -1914,7 +1914,7 @@ int32_t DeviceManagerImpl::UnRegisterDiscoveryCallback(const std::string &pkgNam
         return ERR_DM_INPUT_PARA_INVALID;
     }
     std::lock_guard<std::recursive_mutex> autoLock(subMapLock);
-    LOGI("pkgName: %{public}s", pkgName.c_str());
+    LOGD("pkgName: %{public}s", pkgName.c_str());
     std::string pkgNameTemp = ComposeStr(pkgName, DM_INVALID_FLAG_ID);
     uint16_t subscribeId = GetSubscribeIdFromMap(pkgNameTemp);
     if (subscribeId == DM_INVALID_FLAG_ID) {
@@ -1948,7 +1948,7 @@ int32_t DeviceManagerImpl::UnRegisterDiscoveryCallback(const std::string &pkgNam
     }
     RemoveDiscoveryCallback(pkgNameTemp);
     DmRadarHelper::GetInstance().ReportDmBehavior(pkgNameTemp, "UnRegisterDiscoveryCallback", DM_OK, anonyLocalUdid_);
-    LOGI("end");
+    LOGD("end");
     return DM_OK;
 }
 

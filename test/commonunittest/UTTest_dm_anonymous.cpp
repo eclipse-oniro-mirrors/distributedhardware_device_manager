@@ -207,6 +207,60 @@ HWTEST_F(DmAnonymousTest, IsString_002, testing::ext::TestSize.Level1)
 }
 
 /**
+ * @tc.name: IsStringSilent_001
+ * @tc.desc: Return true
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(DmAnonymousTest, IsStringSilent_001, testing::ext::TestSize.Level1)
+{
+    std::string str = R"(
+    {
+        "pinToken" : "IsString"
+    }
+    )";
+    JsonObject jsonObj(str);
+    bool ret = IsStringSilent(jsonObj, PIN_TOKEN);
+    EXPECT_EQ(ret, true);
+}
+
+/**
+ * @tc.name: IsStringSilent_002
+ * @tc.desc: Return false when value is not string
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(DmAnonymousTest, IsStringSilent_002, testing::ext::TestSize.Level1)
+{
+    std::string str = R"(
+    {
+        "pinToken" : 123
+    }
+    )";
+    JsonObject jsonObj(str);
+    bool ret = IsStringSilent(jsonObj, PIN_TOKEN);
+    EXPECT_EQ(ret, false);
+}
+
+/**
+ * @tc.name: IsStringSilent_003
+ * @tc.desc: Return false when key is not exist
+ * @tc.type: FUNC
+ * @tc.require: AR000GHSJK
+ */
+HWTEST_F(DmAnonymousTest, IsStringSilent_003, testing::ext::TestSize.Level1)
+{
+    std::string str = R"(
+    {
+        "pinToken" : "IsString"
+    }
+    )";
+    JsonObject jsonObj(str);
+    bool ret = IsStringSilent(jsonObj, "keyNotExist");
+    EXPECT_EQ(ret, false);
+}
+
+/**
  * @tc.name: IsInt32_001
  * @tc.desc: Return true
  * @tc.type: FUNC

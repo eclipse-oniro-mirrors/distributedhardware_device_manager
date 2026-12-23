@@ -164,6 +164,12 @@ bool IsString(const JsonItemObject &jsonObj, const std::string &key)
     return res;
 }
 
+bool IsStringSilent(const JsonItemObject &jsonObj, const std::string &key)
+{
+    return (jsonObj.Contains(key) && jsonObj[key].IsString()
+        && jsonObj[key].Get<std::string>().size() <= MAX_MESSAGE_LEN);
+}
+
 bool IsUint16(const JsonItemObject &jsonObj, const std::string &key)
 {
     bool res = jsonObj.Contains(key) && jsonObj[key].IsNumberInteger() && jsonObj[key].Get<int64_t>() >= 0 &&
