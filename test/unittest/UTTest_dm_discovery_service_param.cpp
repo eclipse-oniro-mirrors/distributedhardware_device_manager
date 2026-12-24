@@ -460,5 +460,86 @@ HWTEST_F(DmDiscoveryServiceParamTest, OperatorEqual_009, testing::ext::TestSize.
     EXPECT_TRUE(result);
 }
 
+/**
+ * @tc.name: OperatorEqual_010
+ * @tc.desc: Test operator== with same serviceExtraData
+ *           Step 1: Prepare two DmDiscoveryServiceParam objects with same non-empty serviceExtraData
+ *           Step 2: Compare using operator==
+ *           Step 3: Verify result is true
+ * @tc.type: FUNC
+ */
+HWTEST_F(DmDiscoveryServiceParamTest, OperatorEqual_010, testing::ext::TestSize.Level1)
+{
+    DmDiscoveryServiceParam param1;
+    param1.serviceType = "testType";
+    param1.serviceName = "testName";
+    param1.serviceDisplayName = "Test Display";
+    param1.freq = DM_LOW;
+    param1.medium = SERVICE_MEDIUM_TYPE_BLE;
+    param1.mode = SERVICE_PUBLISH_MODE_ACTIVE;
+    param1.serviceExtraData = R"({"scene":"cast"})";
+
+    DmDiscoveryServiceParam param2;
+    param2.serviceType = "testType";
+    param2.serviceName = "testName";
+    param2.serviceDisplayName = "Test Display";
+    param2.freq = DM_LOW;
+    param2.medium = SERVICE_MEDIUM_TYPE_BLE;
+    param2.mode = SERVICE_PUBLISH_MODE_ACTIVE;
+    param2.serviceExtraData = R"({"scene":"cast"})";
+
+    bool result = (param1 == param2);
+    EXPECT_TRUE(result);
+}
+
+/**
+ * @tc.name: OperatorEqual_011
+ * @tc.desc: Test operator== with different serviceExtraData
+ *           Step 1: Prepare two DmDiscoveryServiceParam objects with different serviceExtraData
+ *           Step 2: Compare using operator==
+ *           Step 3: Verify result is false
+ * @tc.type: FUNC
+ */
+HWTEST_F(DmDiscoveryServiceParamTest, OperatorEqual_011, testing::ext::TestSize.Level1)
+{
+    DmDiscoveryServiceParam param1;
+    param1.serviceType = "testType";
+    param1.serviceName = "testName";
+    param1.serviceDisplayName = "Test Display";
+    param1.freq = DM_LOW;
+    param1.medium = SERVICE_MEDIUM_TYPE_BLE;
+    param1.mode = SERVICE_PUBLISH_MODE_ACTIVE;
+    param1.serviceExtraData = R"({"scene":"cast"})";
+
+    DmDiscoveryServiceParam param2;
+    param2.serviceType = "testType";
+    param2.serviceName = "testName";
+    param2.serviceDisplayName = "Test Display";
+    param2.freq = DM_LOW;
+    param2.medium = SERVICE_MEDIUM_TYPE_BLE;
+    param2.mode = SERVICE_PUBLISH_MODE_ACTIVE;
+    param2.serviceExtraData = R"({"scene":"mirror"})";
+
+    bool result = (param1 == param2);
+    EXPECT_FALSE(result);
+}
+
+/**
+ * @tc.name: FieldAssignment_003
+ * @tc.desc: Test serviceExtraData field assignment and retrieval
+ *           Step 1: Create DmDiscoveryServiceParam and assign serviceExtraData
+ *           Step 2: Verify the value is correctly stored
+ * @tc.type: FUNC
+ */
+HWTEST_F(DmDiscoveryServiceParamTest, FieldAssignment_003, testing::ext::TestSize.Level1)
+{
+    DmDiscoveryServiceParam param;
+    param.serviceExtraData = R"({"custom":"data","num":123})";
+    EXPECT_EQ(param.serviceExtraData, R"({"custom":"data","num":123})");
+
+    param.serviceExtraData = "";
+    EXPECT_EQ(param.serviceExtraData, "");
+}
+
 } // namespace DistributedHardware
 } // namespace OHOS

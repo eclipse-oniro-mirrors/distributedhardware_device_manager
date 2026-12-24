@@ -709,11 +709,15 @@ typedef struct DmDiscoveryServiceParam {
     DmExchangeFreq freq;
     DMSrvMediumType medium;
     DMSrvDiscoveryMode mode;
+    // Custom data in JSON text format, transparently passed to softbus as custData (same as
+    // SubscribeOption.capabilityData). Empty means not carried.
+    std::string serviceExtraData = "";
     bool operator==(const DmDiscoveryServiceParam &other) const
     {
         return (serviceType == other.serviceType) && (serviceName == other.serviceName) &&
             (serviceDisplayName == other.serviceDisplayName) && (freq == other.freq) &&
-            (medium == other.medium) && (mode == other.mode);
+            (medium == other.medium) && (mode == other.mode) &&
+            (serviceExtraData == other.serviceExtraData);
     }
 } DmDiscoveryServiceParam;
 
