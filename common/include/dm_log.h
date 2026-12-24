@@ -22,7 +22,7 @@
 namespace OHOS {
 namespace DistributedHardware {
 #undef LOG_TAG
-#define LOG_TAG "DHDM"
+#define LOG_TAG "DM"
 
 #define LOGD(fmt, ...) HILOG_DEBUG(LOG_CORE, \
     "[%{public}s][%{public}s]:" fmt, DH_LOG_TAG, __FUNCTION__, ##__VA_ARGS__)

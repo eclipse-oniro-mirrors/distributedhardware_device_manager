@@ -43,7 +43,6 @@ void DmDeathRecipient::OnRemoteDied(const wptr<IRemoteObject> &remote)
 
 int32_t IpcClientManager::ClientInit()
 {
-    LOGI("Start");
     if (dmInterface_ != nullptr) {
         LOGI("DeviceManagerService Already Init");
         return DM_OK;
@@ -83,7 +82,6 @@ int32_t IpcClientManager::ClientInit()
         return DM_OK;
     }
     dmInterface_ = iface_cast<IpcRemoteBroker>(object);
-    LOGI("Completed");
     return DM_OK;
 }
 
@@ -216,7 +214,7 @@ void IpcClientManager::SubscribeDMSAChangeListener()
     }
 
     if (!isSubscribeDMSAChangeListener.load()) {
-        LOGI("try subscribe source sa change listener, sa id: %{public}d", DISTRIBUTED_HARDWARE_DEVICEMANAGER_SA_ID);
+        LOGI("sa id: %{public}d", DISTRIBUTED_HARDWARE_DEVICEMANAGER_SA_ID);
         int32_t ret = systemAbilityManager->SubscribeSystemAbility(DISTRIBUTED_HARDWARE_DEVICEMANAGER_SA_ID,
             saListenerCallback);
         if (ret != DM_OK) {
@@ -239,12 +237,12 @@ void IpcClientManager::SystemAbilityListener::OnRemoveSystemAbility(int32_t syst
 
 void IpcClientManager::SystemAbilityListener::OnAddSystemAbility(int32_t systemAbilityId, const std::string &deviceId)
 {
-    LOGI("sa %{public}d is added.", systemAbilityId);
+    LOGI("%{public}d is added.", systemAbilityId);
     if (systemAbilityId == DISTRIBUTED_HARDWARE_DEVICEMANAGER_SA_ID) {
         std::map<std::string, std::shared_ptr<DmInitCallback>> dmInitCallback =
             DeviceManagerNotify::GetInstance().GetDmInitCallback();
         if (dmInitCallback.size() == 0) {
-            LOGI("dmInitCallback is empty when ReInit");
+            LOGI("Callback is empty");
             return;
         }
         for (auto iter : dmInitCallback) {

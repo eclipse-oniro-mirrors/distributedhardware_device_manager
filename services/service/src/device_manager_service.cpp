@@ -4468,6 +4468,7 @@ DM_EXPORT void DeviceManagerService::ConvertUdidHashToAnoyDeviceId(
 DM_EXPORT int32_t DeviceManagerService::ConvertUdidHashToAnoyDeviceId(
     const std::string &udidHash, std::string &result)
 {
+    LOGD("udidHash %{public}s.", GetAnonyString(udidHash).c_str());
     std::string appId = AppManager::GetInstance().GetAppId();
     if (appId.empty()) {
         LOGD("GetAppId failed");

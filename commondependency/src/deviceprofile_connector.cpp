@@ -3624,7 +3624,7 @@ DM_EXPORT bool DeviceProfileConnector::IsLnnAcl(const DistributedDeviceProfile::
     }
 
     JsonObject extJson(extraData);
-    if (extJson.IsDiscarded() || !IsString(extJson, ACL_IS_LNN_ACL_KEY)) {
+    if (extJson.IsDiscarded() || !IsStringSilent(extJson, ACL_IS_LNN_ACL_KEY)) {
         return false;
     }
 
@@ -5017,7 +5017,7 @@ std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> DeviceProfileConnec
     std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> deviceIdMap;
     for (auto &item : profilesFilter) {
         std::string trustDeviceId = item.GetTrustDeviceId();
-        LOGI("trustDeviceId: %{public}s, status: %{public}d, acerUserId: %{public}d, aceeUserId: %{public}d",
+        LOGI("deviceId: %{public}s, status: %{public}d, acer: %{public}d, acee: %{public}d",
             GetAnonyString(trustDeviceId).c_str(), item.GetStatus(), item.GetAccesser().GetAccesserUserId(),
             item.GetAccessee().GetAccesseeUserId());
         if (trustDeviceId == deviceId || item.GetStatus() != ACTIVE) {
@@ -5025,7 +5025,7 @@ std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> DeviceProfileConnec
         }
         DmDiscoveryInfo discoveryInfo = {pkgName, deviceId};
         int32_t bindType = HandleDmAuthForm(item, discoveryInfo);
-        LOGI("The udid %{public}s in ACL authForm is %{public}d.", GetAnonyString(trustDeviceId).c_str(), bindType);
+        LOGI("authForm is %{public}d.", bindType);
         if (bindType == DmAuthForm::INVALID_TYPE) {
             continue;
         }
