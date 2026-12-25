@@ -35,7 +35,7 @@ public:
     static void TearDownTestCase();
 
 protected:
-    std::shared_ptr<DeviceManagerServiceImpl3rd> serviceImpl_;
+    static std::shared_ptr<DeviceManagerServiceImpl3rd> serviceImpl_;
 };
 
 } // namespace DistributedHardware

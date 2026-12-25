@@ -62,8 +62,11 @@ public:
     }
 };
 
+std::shared_ptr<DeviceManagerServiceImpl3rd> DeviceManagerServiceImpl3rdTest::serviceImpl_ = nullptr;
+
 void DeviceManagerServiceImpl3rdTest::SetUpTestCase()
 {
+    serviceImpl_ = std::make_shared<DeviceManagerServiceImpl3rd>();
 }
 
 void DeviceManagerServiceImpl3rdTest::TearDownTestCase()
@@ -72,7 +75,6 @@ void DeviceManagerServiceImpl3rdTest::TearDownTestCase()
 
 void DeviceManagerServiceImpl3rdTest::SetUp()
 {
-    serviceImpl_ = std::make_shared<DeviceManagerServiceImpl3rd>();
 }
 
 void DeviceManagerServiceImpl3rdTest::TearDown()
