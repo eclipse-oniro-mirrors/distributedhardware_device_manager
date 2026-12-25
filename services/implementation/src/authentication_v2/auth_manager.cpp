@@ -498,7 +498,6 @@ void AuthManager::ParseJsonObject(const JsonObject &jsonObject)
     ParseHmlInfoInJsonObject(jsonObject);
     if (context_->isServiceBind) {
         ParseServiceJsonObject(jsonObject);
-        return;
     }
     ParseProxyJsonObject(jsonObject);
     return;
@@ -706,7 +705,16 @@ void AuthManager::GetAuthParam(const std::string &pkgName, int32_t authType,
         return;
     }
     ParseJsonObject(jsonObject);
-    if (context_->isServiceBind) {
+    if (IsString(jsonObject, PARAM_KEY_BIZ)) {
+        context_->biz = jsonObject[PARAM_KEY_BIZ].Get<std::string>();
+    }
+    if (IsString(jsonObject, PARAM_KEY_BENEFIT_BUSINESS)) {
+        context_->benefitBusiness = jsonObject[PARAM_KEY_BENEFIT_BUSINESS].Get<std::string>();
+    }
+    if (IsString(jsonObject, PARAM_KEY_TARGET_SERVICE_ID)) {
+        context_->targetServiceId = jsonObject[PARAM_KEY_TARGET_SERVICE_ID].Get<std::string>();
+    }
+    if (context_->isServiceBind && context_->subjectProxyOnes.empty()) {
         if (CheckDisplayIdAndServiceCode(jsonObject)) {
             context_->accessee.serviceId = 0;
             context_->accesser.serviceId = 0;
@@ -826,7 +834,8 @@ int32_t AuthManager::CheckSrcNegotiateSrvParam(const std::string &pkgName, int64
     const std::map<std::string, std::string> &bindParam)
 {
     LOGI("source eegotiate service param start.");
-    if (pkgName.empty() || (serviceId == 0 && !CheckDisplayIdAndServiceCode(bindParam))) {
+    if (pkgName.empty() || (serviceId == 0 && !CheckDisplayIdAndServiceCode(bindParam) &&
+        bindParam.find(PARAM_KEY_SUBJECT_SERVICE_ONES) == bindParam.end())) {
         LOGE("param failed, pkgName or service id is empty.");
         return ERR_DM_INPUT_PARA_INVALID;
     }
@@ -1401,7 +1410,13 @@ int32_t AuthManager::CheckProxyAuthParamVaild(const std::string &extra)
 
     if (context_->isServiceBind) {
         LOGI("CheckServiceAuthParamVaild enter");
-        return CheckServiceAuthParamVaild(jsonObject);
+        int32_t serviceRet = CheckServiceAuthParamVaild(jsonObject);
+        if (serviceRet != DM_OK) {
+            return serviceRet;
+        }
+        if (!jsonObject.Contains(PARAM_KEY_SUBJECT_PROXYED_SUBJECTS)) {
+            return DM_OK;
+        }
     }
     if (!jsonObject.Contains(PARAM_KEY_SUBJECT_PROXYED_SUBJECTS) ||
         !IsString(jsonObject, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS)) {

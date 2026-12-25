@@ -292,6 +292,9 @@ struct DmAuthContext {
     std::string reUseCreId;
     std::string title;
     std::string srvExtarInfo;
+    std::string biz;
+    std::string benefitBusiness;
+    std::string targetServiceId;
     int32_t aclLifeCycleDays{ACL_LIFE_CYCLE_DAYS_NOT_CONFIGURED};
 
     std::shared_ptr<DmAuthStateMachine> authStateMachine;

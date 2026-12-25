@@ -269,13 +269,20 @@ int32_t AuthSinkDataSyncState::DerivativeSessionKey(std::shared_ptr<DmAuthContex
 {
     CHECK_NULL_RETURN(context, ERR_DM_POINT_NULL);
 
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    if (!context->IsProxyBind || targetList.empty()) {
+    if (!context->IsProxyBind ||
+        (context->subjectServiceOnes.empty() && context->subjectProxyOnes.empty())) {
         return DM_OK;
     }
 
     ProcessMainAccesseeSessionKey(context);
-    for (auto &app : targetList) {
+    for (auto &app : context->subjectServiceOnes) {
+        if (app.proxyAccessee.isAuthed) {
+            continue;
+        }
+
+        ProcessSingleProxyAccessee(context, app);
+    }
+    for (auto &app : context->subjectProxyOnes) {
         if (app.proxyAccessee.isAuthed) {
             continue;
         }

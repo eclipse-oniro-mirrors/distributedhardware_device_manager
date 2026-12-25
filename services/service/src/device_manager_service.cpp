@@ -5171,14 +5171,16 @@ int32_t DeviceManagerService::GetTrustedDeviceListForAllForegroundUsers(const st
     std::string queryPkgName = PermissionManager::GetInstance().CheckWhiteListSystemSA(pkgName) ?
         std::string(ALL_PKGNAME) : pkgName;
     std::unordered_map<std::string, DmAuthForm> mergedUdidMap;
-    MergeTrustedDevicesFromUsers(queryPkgName, pkgName, foregroundUserIds, mergedUdidMap);
-    BuildDeviceListFromTrustMap(mergedUdidMap, onlineDeviceList, deviceList);
+    std::unordered_map<std::string, std::vector<DmTrustUserInfo>> trustUserInfosMap;
+    MergeTrustedDevicesFromUsers(queryPkgName, pkgName, foregroundUserIds, mergedUdidMap, trustUserInfosMap);
+    BuildDeviceListFromTrustMap(mergedUdidMap, trustUserInfosMap, onlineDeviceList, deviceList);
     return DM_OK;
 }
 
 void DeviceManagerService::MergeTrustedDevicesFromUsers(const std::string &queryPkgName,
     const std::string &pkgName, const std::vector<int32_t> &foregroundUserIds,
-    std::unordered_map<std::string, DmAuthForm> &mergedUdidMap)
+    std::unordered_map<std::string, DmAuthForm> &mergedUdidMap,
+    std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfosMap)
 {
     if (!IsDMServiceImplReady()) {
         LOGE("instance not init or init failed.");
@@ -5199,12 +5201,41 @@ void DeviceManagerService::MergeTrustedDevicesFromUsers(const std::string &query
             } else {
                 mergedUdidMap[peerUdid] = GetHigherAuthForm(it->second, entry.second);
             }
+            DmTrustUserInfo trustInfo = { fgUserId, entry.first.userId, entry.first.accountId, entry.second };
+            trustUserInfosMap[peerUdid].push_back(trustInfo);
         }
     }
 }
 
+static void AppendTrustUserInfos(DmDeviceInfo &devInfo, const std::vector<DmTrustUserInfo> &trustUserInfos)
+{
+    if (trustUserInfos.empty()) {
+        return;
+    }
+    JsonObject trustUserArray(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
+    for (const auto &info : trustUserInfos) {
+        JsonObject trustInfo;
+        trustInfo[TAG_TRUST_LOCAL_USER_ID] = info.localUserId;
+        trustInfo[TAG_TRUST_PEER_USER_ID] = info.peerUserId;
+        trustInfo[TAG_TRUST_PEER_ACCOUNT_ID] = info.peerAccountId;
+        trustInfo[TAG_TRUST_AUTH_FORM] = static_cast<int32_t>(info.authForm);
+        trustUserArray.PushBack(trustInfo);
+    }
+    JsonObject extraJson;
+    if (!devInfo.extraData.empty()) {
+        extraJson.Parse(devInfo.extraData);
+        if (extraJson.IsDiscarded()) {
+            LOGE("Parse extraData from trusted device failed, keep original extraData.");
+            return;
+        }
+    }
+    extraJson[TAG_TRUST_USER_INFOS] = trustUserArray.Dump();
+    devInfo.extraData = extraJson.Dump();
+}
+
 void DeviceManagerService::BuildDeviceListFromTrustMap(
     const std::unordered_map<std::string, DmAuthForm> &mergedUdidMap,
+    const std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfosMap,
     const std::vector<DmDeviceInfo> &onlineDeviceList, std::vector<DmDeviceInfo> &deviceList)
 {
     for (auto item : onlineDeviceList) {
@@ -5213,6 +5244,10 @@ void DeviceManagerService::BuildDeviceListFromTrustMap(
         auto it = mergedUdidMap.find(peerUdid);
         if (it != mergedUdidMap.end()) {
             item.authForm = it->second;
+            auto trustIt = trustUserInfosMap.find(peerUdid);
+            if (trustIt != trustUserInfosMap.end() && !trustIt->second.empty()) {
+                AppendTrustUserInfos(item, trustIt->second);
+            }
             deviceList.push_back(item);
         }
     }

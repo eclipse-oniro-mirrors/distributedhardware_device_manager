@@ -745,7 +745,8 @@ int32_t DmAuthMessageProcessor::PutDeviceControlList(std::shared_ptr<DmAuthConte
     DistributedDeviceProfile::AccessControlProfile profile, DmAccess &access)
 {
     JsonObject extraData;
-    if (access.isPutLnnAcl && access.bindLevel != static_cast<int32_t>(USER)) {
+    if (access.isPutLnnAcl && access.bindLevel != static_cast<int32_t>(USER) &&
+        !(context->isServiceBind && !context->subjectServiceOnes.empty())) {
         profile.SetBindLevel(USER);
         std::string isLnnAclTrue = std::string(ACL_IS_LNN_ACL_VAL_TRUE);
         extraData[ACL_IS_LNN_ACL_KEY] = isLnnAclTrue;
@@ -795,13 +796,21 @@ int32_t DmAuthMessageProcessor::PutAccessControlList(std::shared_ptr<DmAuthConte
     profile.SetTrustDeviceId(trustDeviceId);
     profile.SetDeviceIdHash(access.deviceIdHash);
     profile.SetBindType(static_cast<uint32_t>(access.lnnBindType));
+    profile.SetBiz(context->biz);
+    profile.SetBenefitBusiness(context->benefitBusiness);
+    profile.SetTargetServiceId(context->targetServiceId);
     profile.SetAccessee(accessee);
     profile.SetAccesser(accesser);
     if (context->isServiceBind) {
-        return PutServiceControlList(context, accesser, accessee, profile, access);
-    } else {
+        int32_t serviceRet = PutServiceControlList(context, accesser, accessee, profile, access);
+        if (serviceRet != DM_OK) {
+            return serviceRet;
+        }
+    }
+    if (!context->isServiceBind || !context->subjectProxyOnes.empty()) {
         return PutDeviceControlList(context, accesser, accessee, profile, access);
     }
+    return DM_OK;
 }
 
 int32_t DmAuthMessageProcessor::SetProxyAccess(std::shared_ptr<DmAuthContext> context,
@@ -1272,15 +1281,45 @@ int32_t DmAuthMessageProcessor::ParseMessageRspSKDerive(const JsonObject &jsonOb
     context->authStateMachine->TransitionTo(std::make_shared<AuthSrcSKDeriveState>());
     return DM_OK;
 }
+static int32_t ParseTargetIdListToSync(std::shared_ptr<DmAuthContext> &context,
+    JsonObject &jsonObject, std::vector<DmProxyAuthContext> &targetList, const char *targetKey);
+static void CreateTargetIdListJson(std::shared_ptr<DmAuthContext> &context,
+    const std::vector<DmProxyAuthContext> &targetList, const char *targetKey, JsonObject &jsonData);
+static void CreateTargetInfoListJson(const std::vector<DmProxyAuthContext> &targetList,
+    const char *targetKey, JsonObject &jsonObject);
+static int32_t ParseTargetRespAclNegotiateList(const JsonObject &jsonObject,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey);
+static int32_t ParseTargetReqUserConfirmList(const JsonObject &json,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey);
+static int32_t ParseTargetRespUserConfirmList(const JsonObject &json,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey);
+static void CreateTargetAclTypeListJson(const std::vector<DmProxyAuthContext> &targetList,
+    const char *targetKey, JsonObject &json);
+static void CreateTargetContextIdListJson(const std::vector<DmProxyAuthContext> &targetList,
+    const char *targetKey, JsonObject &json);
+
 int32_t DmAuthMessageProcessor::ParseProxyCredExchangeToSync(std::shared_ptr<DmAuthContext> &context,
     JsonObject &jsonObject)
 {
     LOGI("inner1");
     CHECK_NULL_RETURN(context, ERR_DM_POINT_NULL);
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
-    if (!context->IsProxyBind || targetList.empty()) {
+    if (!context->IsProxyBind) {
         LOGI("inner2");
+        return DM_OK;
+    }
+    int32_t serviceRet = ParseTargetIdListToSync(context, jsonObject, context->subjectServiceOnes,
+        PARAM_KEY_SUBJECT_SERVICE_ONES);
+    if (serviceRet != DM_OK) {
+        return serviceRet;
+    }
+    return ParseTargetIdListToSync(context, jsonObject, context->subjectProxyOnes,
+        PARAM_KEY_SUBJECT_PROXYED_SUBJECTS);
+}
+
+static int32_t ParseTargetIdListToSync(std::shared_ptr<DmAuthContext> &context,
+    JsonObject &jsonObject, std::vector<DmProxyAuthContext> &targetList, const char *targetKey)
+{
+    if (targetList.empty()) {
         return DM_OK;
     }
     if (!IsString(jsonObject, targetKey)) {
@@ -1391,9 +1430,17 @@ int32_t DmAuthMessageProcessor::CreateNegotiateMessage(std::shared_ptr<DmAuthCon
         jsonObject[DM_BUSINESS_ID] = context->businessId;
     }
     jsonObject[TAG_NCM_BIND_TARGET] = context->ncmBindTarget;
+    if (!context->biz.empty()) {
+        jsonObject[PARAM_KEY_BIZ] = context->biz;
+    }
+    if (!context->benefitBusiness.empty()) {
+        jsonObject[PARAM_KEY_BENEFIT_BUSINESS] = context->benefitBusiness;
+    }
+    if (!context->targetServiceId.empty()) {
+        jsonObject[PARAM_KEY_TARGET_SERVICE_ID] = context->targetServiceId;
+    }
     if (context->isServiceBind) {
         CreateServiceNegotiateMessage(context, jsonObject);
-        return DM_OK;
     }
     CreateProxyNegotiateMessage(context, jsonObject);
     return DM_OK;
@@ -1476,24 +1523,33 @@ int32_t DmAuthMessageProcessor::CreateProxyRespNegotiateMessage(std::shared_ptr<
     JsonObject &jsonObject)
 {
     CHECK_NULL_RETURN(context, ERR_DM_POINT_NULL);
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
     jsonObject[PARAM_KEY_IS_PROXY_BIND] = context->IsProxyBind;
-    if (context->IsProxyBind && !targetList.empty()) {
-        JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
-        for (const auto &app : targetList) {
-            JsonObject object;
-            object[TAG_PROXY_CONTEXT_ID] = app.proxyContextId;
-            object[TAG_SERVICE_ID] = app.proxyAccessee.serviceId;
-            object[TAG_TOKEN_ID_HASH] = app.proxyAccessee.tokenIdHash;
-            object[TAG_ACL_TYPE_LIST] = app.proxyAccessee.aclTypeList;
-            object[TAG_CERT_TYPE_LIST] = app.proxyAccessee.credTypeList;
-            object[TAG_BUNDLE_NAME] = app.proxyAccessee.bundleName;
-            allProxyObj.PushBack(object);
-        }
-        jsonObject[targetKey] = allProxyObj.Dump();
+    if (!context->IsProxyBind) {
+        return DM_OK;
     }
+    CreateTargetInfoListJson(context->subjectServiceOnes, PARAM_KEY_SUBJECT_SERVICE_ONES, jsonObject);
+    CreateTargetInfoListJson(context->subjectProxyOnes, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS, jsonObject);
     return DM_OK;
+}
+
+static void CreateTargetInfoListJson(const std::vector<DmProxyAuthContext> &targetList,
+    const char *targetKey, JsonObject &jsonObject)
+{
+    if (targetList.empty()) {
+        return;
+    }
+    JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
+    for (const auto &app : targetList) {
+        JsonObject object;
+        object[TAG_PROXY_CONTEXT_ID] = app.proxyContextId;
+        object[TAG_SERVICE_ID] = app.proxyAccessee.serviceId;
+        object[TAG_TOKEN_ID_HASH] = app.proxyAccessee.tokenIdHash;
+        object[TAG_ACL_TYPE_LIST] = app.proxyAccessee.aclTypeList;
+        object[TAG_CERT_TYPE_LIST] = app.proxyAccessee.credTypeList;
+        object[TAG_BUNDLE_NAME] = app.proxyAccessee.bundleName;
+        allProxyObj.PushBack(object);
+    }
+    jsonObject[targetKey] = allProxyObj.Dump();
 }
 
 // Create 140 message.
@@ -1551,10 +1607,19 @@ int32_t DmAuthMessageProcessor::CreateProxyCredExchangeMessage(std::shared_ptr<D
     JsonObject &jsonData)
 {
     CHECK_NULL_RETURN(context, ERR_DM_POINT_NULL);
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
-    if (!context->IsProxyBind || targetList.empty()) {
+    if (!context->IsProxyBind) {
         return DM_OK;
+    }
+    CreateTargetIdListJson(context, context->subjectServiceOnes, PARAM_KEY_SUBJECT_SERVICE_ONES, jsonData);
+    CreateTargetIdListJson(context, context->subjectProxyOnes, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS, jsonData);
+    return DM_OK;
+}
+
+static void CreateTargetIdListJson(std::shared_ptr<DmAuthContext> &context,
+    const std::vector<DmProxyAuthContext> &targetList, const char *targetKey, JsonObject &jsonData)
+{
+    if (targetList.empty()) {
+        return;
     }
     JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
     for (const auto &app : targetList) {
@@ -1564,8 +1629,7 @@ int32_t DmAuthMessageProcessor::CreateProxyCredExchangeMessage(std::shared_ptr<D
         object[TAG_TOKEN_ID] = access.tokenId;
         allProxyObj.PushBack(object);
     }
-    jsonData[targetKey ] = allProxyObj.Dump();
-    return DM_OK;
+    jsonData[targetKey] = allProxyObj.Dump();
 }
 
 //LCOV_EXCL_START
@@ -1874,20 +1938,27 @@ int32_t DmAuthMessageProcessor::ParseProxyAccessToSync(std::shared_ptr<DmAuthCon
     JsonObject &jsonObject)
 {
     CHECK_NULL_RETURN(context, ERR_DM_POINT_NULL);
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
-    if (!context->IsProxyBind || targetList.empty()) {
+    if (!context->IsProxyBind) {
         return DM_OK;
     }
-    if (!IsString(jsonObject, targetKey)) {
-        LOGE("no subjectProxyOnes");
-        return ERR_DM_FAILED;
+    if (!context->subjectServiceOnes.empty()) {
+        if (!IsString(jsonObject, PARAM_KEY_SUBJECT_SERVICE_ONES)) {
+            LOGE("no subjectServiceOnes");
+            return ERR_DM_FAILED;
+        }
+        int32_t serviceRet = ParseServiceProxyAccessToSync(context, jsonObject);
+        if (serviceRet != DM_OK) {
+            return serviceRet;
+        }
     }
-    if (context->isServiceBind) {
-        return ParseServiceProxyAccessToSync(context, jsonObject);
-    } else {
+    if (!context->subjectProxyOnes.empty()) {
+        if (!IsString(jsonObject, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS)) {
+            LOGE("no subjectProxyOnes");
+            return ERR_DM_FAILED;
+        }
         return ParseDeviceProxyAccessToSync(context, jsonObject);
     }
+    return DM_OK;
 }
 // LCOV_EXCL_STOP
 int32_t DmAuthMessageProcessor::DecryptSyncMessage(std::shared_ptr<DmAuthContext> &context,
@@ -2059,6 +2130,15 @@ void DmAuthMessageProcessor::ParseServiceNego(const JsonObject &jsonObject,
     if (IsBool(jsonObject, PARAM_KEY_IS_SERVICE_BIND)) {
         context->isServiceBind = jsonObject[PARAM_KEY_IS_SERVICE_BIND].Get<bool>();
     }
+    if (IsString(jsonObject, PARAM_KEY_BIZ)) {
+        context->biz = jsonObject[PARAM_KEY_BIZ].Get<std::string>();
+    }
+    if (IsString(jsonObject, PARAM_KEY_BENEFIT_BUSINESS)) {
+        context->benefitBusiness = jsonObject[PARAM_KEY_BENEFIT_BUSINESS].Get<std::string>();
+    }
+    if (IsString(jsonObject, PARAM_KEY_TARGET_SERVICE_ID)) {
+        context->targetServiceId = jsonObject[PARAM_KEY_TARGET_SERVICE_ID].Get<std::string>();
+    }
     if (!context->isServiceBind) {
         return;
     }
@@ -2173,7 +2253,13 @@ int32_t DmAuthMessageProcessor::ParseProxyNegotiateMessage(
         context->IsCallingProxyAsSubject = jsonObject[PARAM_KEY_IS_CALLING_PROXY_AS_SUBJECT].Get<bool>();
     }
     if (context->isServiceBind) {
-        return ParseServiceNegotiateMessage(jsonObject, context);
+        int32_t serviceRet = ParseServiceNegotiateMessage(jsonObject, context);
+        if (serviceRet != DM_OK) {
+            return serviceRet;
+        }
+        if (!jsonObject.Contains(PARAM_KEY_SUBJECT_PROXYED_SUBJECTS)) {
+            return DM_OK;
+        }
     }
 
     if (!IsString(jsonObject, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS)) {
@@ -2283,6 +2369,9 @@ int32_t DmAuthMessageProcessor::ParseMessageRespAclNegotiate(const JsonObject &j
     context->authStateMachine->TransitionTo(std::make_shared<AuthSrcConfirmState>());
     return DM_OK;
 }
+static int32_t ParseTargetRespAclNegotiateList(const JsonObject &jsonObject,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey);
+
 int32_t DmAuthMessageProcessor::ParseMessageProxyRespAclNegotiate(const JsonObject &jsonObject,
     std::shared_ptr<DmAuthContext> context)
 {
@@ -2291,8 +2380,6 @@ int32_t DmAuthMessageProcessor::ParseMessageProxyRespAclNegotiate(const JsonObje
         context->accessee.serviceId = jsonObject[TAG_SERVICE_ID].Get<int64_t>();
         context->accesser.serviceId = context->accessee.serviceId;
     }
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
     //sink not support proxy
     if (!CompareVersion(context->accessee.dmVersion, DM_VERSION_5_1_1)) {
         context->IsProxyBind = false;
@@ -2302,6 +2389,21 @@ int32_t DmAuthMessageProcessor::ParseMessageProxyRespAclNegotiate(const JsonObje
         context->IsProxyBind = jsonObject[PARAM_KEY_IS_PROXY_BIND].Get<bool>();
     }
     if (!context->IsProxyBind) {
+        return DM_OK;
+    }
+    int32_t serviceRet = ParseTargetRespAclNegotiateList(jsonObject, context->subjectServiceOnes,
+        PARAM_KEY_SUBJECT_SERVICE_ONES);
+    if (serviceRet != DM_OK) {
+        return serviceRet;
+    }
+    return ParseTargetRespAclNegotiateList(jsonObject, context->subjectProxyOnes,
+        PARAM_KEY_SUBJECT_PROXYED_SUBJECTS);
+}
+
+static int32_t ParseTargetRespAclNegotiateList(const JsonObject &jsonObject,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey)
+{
+    if (targetList.empty()) {
         return DM_OK;
     }
     if (!IsString(jsonObject, targetKey)) {
@@ -2366,8 +2468,21 @@ int32_t DmAuthMessageProcessor::ParseMessageProxyReqUserConfirm(const JsonObject
     if (!context->IsProxyBind) {
         return DM_OK;
     }
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
+    int32_t serviceRet = ParseTargetReqUserConfirmList(json, context->subjectServiceOnes,
+        PARAM_KEY_SUBJECT_SERVICE_ONES);
+    if (serviceRet != DM_OK) {
+        return serviceRet;
+    }
+    return ParseTargetReqUserConfirmList(json, context->subjectProxyOnes,
+        PARAM_KEY_SUBJECT_PROXYED_SUBJECTS);
+}
+
+static int32_t ParseTargetReqUserConfirmList(const JsonObject &json,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey)
+{
+    if (targetList.empty()) {
+        return DM_OK;
+    }
     if (!IsString(json, targetKey)) {
         return ERR_DM_INPUT_PARA_INVALID;
     }
@@ -2411,8 +2526,21 @@ int32_t DmAuthMessageProcessor::ParseMessageProxyRespUserConfirm(const JsonObjec
     if (!context->IsProxyBind) {
         return DM_OK;
     }
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
+    int32_t serviceRet = ParseTargetRespUserConfirmList(json, context->subjectServiceOnes,
+        PARAM_KEY_SUBJECT_SERVICE_ONES);
+    if (serviceRet != DM_OK) {
+        return serviceRet;
+    }
+    return ParseTargetRespUserConfirmList(json, context->subjectProxyOnes,
+        PARAM_KEY_SUBJECT_PROXYED_SUBJECTS);
+}
+
+static int32_t ParseTargetRespUserConfirmList(const JsonObject &json,
+    std::vector<DmProxyAuthContext> &targetList, const char *targetKey)
+{
+    if (targetList.empty()) {
+        return DM_OK;
+    }
     if (!IsString(json, targetKey)) {
         targetList.clear();
         return ERR_DM_INPUT_PARA_INVALID;
@@ -2527,38 +2655,54 @@ int32_t DmAuthMessageProcessor::CreateMessageReqUserConfirm(std::shared_ptr<DmAu
 int32_t DmAuthMessageProcessor::CreateMessageProxyReqUserConfirm(std::shared_ptr<DmAuthContext> context,
     JsonObject &json)
 {
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
-    if (context != nullptr && context->IsProxyBind && !targetList.empty()) {
-        JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
-        for (const auto &app : targetList) {
-            JsonObject object;
-            object[TAG_PROXY_CONTEXT_ID] = app.proxyContextId;
-            object[TAG_ACL_TYPE_LIST] = app.proxyAccesser.aclTypeList;
-            object[TAG_CERT_TYPE_LIST] = app.proxyAccesser.credTypeList;
-            allProxyObj.PushBack(object);
-        }
-        json[targetKey] = allProxyObj.Dump();
+    if (context != nullptr && context->IsProxyBind) {
+        CreateTargetAclTypeListJson(context->subjectServiceOnes, PARAM_KEY_SUBJECT_SERVICE_ONES, json);
+        CreateTargetAclTypeListJson(context->subjectProxyOnes, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS, json);
     }
     return DM_OK;
+}
+
+static void CreateTargetAclTypeListJson(const std::vector<DmProxyAuthContext> &targetList,
+    const char *targetKey, JsonObject &json)
+{
+    if (targetList.empty()) {
+        return;
+    }
+    JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
+    for (const auto &app : targetList) {
+        JsonObject object;
+        object[TAG_PROXY_CONTEXT_ID] = app.proxyContextId;
+        object[TAG_ACL_TYPE_LIST] = app.proxyAccesser.aclTypeList;
+        object[TAG_CERT_TYPE_LIST] = app.proxyAccesser.credTypeList;
+        allProxyObj.PushBack(object);
+    }
+    json[targetKey] = allProxyObj.Dump();
 }
 int32_t DmAuthMessageProcessor::CreateMessageRespUserConfirm(std::shared_ptr<DmAuthContext> context, JsonObject &json)
 {
     CHECK_NULL_RETURN(context, ERR_DM_FAILED);
-    auto &targetList = context->isServiceBind ? context->subjectServiceOnes : context->subjectProxyOnes;
-    auto targetKey = context->isServiceBind ? PARAM_KEY_SUBJECT_SERVICE_ONES : PARAM_KEY_SUBJECT_PROXYED_SUBJECTS;
     json[TAG_AUTH_TYPE_LIST] = vectorAuthTypeToString(context->authTypeList);
     json[TAG_EXTRA_INFO] = context->accessee.extraInfo;
-    if (context->IsProxyBind && !targetList.empty()) {
-        JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
-        for (const auto &app : targetList) {
-            JsonObject object;
-            object[TAG_PROXY_CONTEXT_ID] = app.proxyContextId;
-            allProxyObj.PushBack(object);
-        }
-        json[targetKey] = allProxyObj.Dump();
+    if (context->IsProxyBind) {
+        CreateTargetContextIdListJson(context->subjectServiceOnes, PARAM_KEY_SUBJECT_SERVICE_ONES, json);
+        CreateTargetContextIdListJson(context->subjectProxyOnes, PARAM_KEY_SUBJECT_PROXYED_SUBJECTS, json);
     }
     return DM_OK;
+}
+
+static void CreateTargetContextIdListJson(const std::vector<DmProxyAuthContext> &targetList,
+    const char *targetKey, JsonObject &json)
+{
+    if (targetList.empty()) {
+        return;
+    }
+    JsonObject allProxyObj(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
+    for (const auto &app : targetList) {
+        JsonObject object;
+        object[TAG_PROXY_CONTEXT_ID] = app.proxyContextId;
+        allProxyObj.PushBack(object);
+    }
+    json[targetKey] = allProxyObj.Dump();
 }
 
 int32_t DmAuthMessageProcessor::CreateMessageReqPinAuthStart(std::shared_ptr<DmAuthContext> context, JsonObject &json)
