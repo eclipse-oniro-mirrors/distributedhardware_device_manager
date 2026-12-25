@@ -647,6 +647,16 @@ typedef struct DmServiceInfo {
     }
 } DmServiceInfo;
 
+/**
+ * @brief Trust info of one foreground user pair (local user <-> peer user).
+ */
+typedef struct DmTrustUserInfo {
+    int32_t localUserId = -1;
+    int32_t peerUserId = -1;
+    std::string peerAccountId = "";
+    DmAuthForm authForm = DmAuthForm::INVALID_TYPE;
+} DmTrustUserInfo;
+
 typedef struct ServiceStateBindParameter {
     uint64_t tokenId = 0;
     std::string pkgName = "";
@@ -654,8 +664,9 @@ typedef struct ServiceStateBindParameter {
     std::string peerUdid = "";
     int32_t peerUserId = 0;
     int64_t serviceId = -1;
+    std::string biz = "";
+    std::vector<DmTrustUserInfo> trustUserInfos;
 } ServiceStateBindParameter;
-
 typedef struct ServiceSyncInfo {
     std::string pkgName = "";
     int32_t localUserId = 0;
@@ -831,7 +842,20 @@ struct DmServiceTrustedPeer {
     int32_t bindType = 0;
     bool isOnline = false;
     std::string peerNetworkId;
+    std::string biz = "";
+    std::vector<DmTrustUserInfo> trustUserInfos;
 };
+
+/**
+ * @brief Device trust state change info, carries foreground user pair trust level and biz.
+ */
+typedef struct DmDeviceTrustInfo {
+    std::string udid = "";
+    std::string uuid = "";
+    DmAuthForm authForm = DmAuthForm::INVALID_TYPE;
+    std::string biz = "";
+    std::vector<DmTrustUserInfo> trustUserInfos;
+} DmDeviceTrustInfo;
 } // namespace DistributedHardware
 } // namespace OHOS
 #endif // OHOS_DM_DEVICE_INFO_H

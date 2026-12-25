@@ -141,6 +141,10 @@ public:
         const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
     static void ServiceTrustedPeerOffline(const std::shared_ptr<ServiceTrustedPeerStateCallback> &callback,
         const DmServiceTrustedPeer &peer);
+    static void ServiceTrustedPeerChange(const std::shared_ptr<ServiceTrustedPeerStateCallback> &callback,
+        const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
+    static void DeviceTrustChange(const std::shared_ptr<DevTrustChangeCallback> &callback,
+        const DmDeviceTrustInfo &trustInfo);
 public:
     void OnRemoteDied();
     void OnDeviceOnline(const std::string &pkgName, const DmDeviceInfo &deviceInfo);
@@ -170,6 +174,7 @@ public:
     std::map<std::string, std::shared_ptr<DmInitCallback>> GetDmInitCallback();
     void OnDeviceTrustChange(const std::string &pkgName, const std::string &udid, const std::string &uuid,
         int32_t authForm);
+    void OnDeviceTrustChange(const std::string &pkgName, const DmDeviceTrustInfo &trustInfo);
     void OnDeviceScreenStatus(const std::string &pkgName, const DmDeviceInfo &deviceInfo);
     void OnCredentialAuthStatus(const std::string &pkgName, const std::string &deviceList,
                                 uint16_t deviceTypeId, int32_t errcode);
@@ -191,6 +196,8 @@ public:
         const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
     void OnServiceTrustedPeerOffline(const std::string &pkgName, int64_t serviceId,
         const DmServiceTrustedPeer &peer);
+    void OnServiceTrustedPeerChange(const std::string &pkgName, int64_t serviceId,
+        const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
     void GetServiceCallBack(
         std::map<DmCommonNotifyEvent, std::set<std::pair<std::string, int64_t>>> &serviceCallbackMap);
 

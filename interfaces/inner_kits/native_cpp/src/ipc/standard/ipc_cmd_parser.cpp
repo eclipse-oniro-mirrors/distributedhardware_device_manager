@@ -1715,7 +1715,18 @@ ON_IPC_CMD(REMOTE_DEVICE_TRUST_CHANGE, MessageParcel &data, MessageParcel &reply
     std::string udid = data.ReadString();
     int32_t authForm = data.ReadInt32();
     std::string uuid = data.ReadString();
-    DeviceManagerNotify::GetInstance().OnDeviceTrustChange(pkgName, udid, uuid, authForm);
+    DmDeviceTrustInfo trustInfo;
+    trustInfo.udid = udid;
+    trustInfo.uuid = uuid;
+    trustInfo.authForm = static_cast<DmAuthForm>(authForm);
+    // biz and trustUserInfos are appended for the mixed binding feature; an older service
+    // does not write them, in which case the default values are kept.
+    std::string biz;
+    if (data.ReadString(biz)) {
+        trustInfo.biz = biz;
+        IpcModelCodec::DecodeDmTrustUserInfos(data, trustInfo.trustUserInfos);
+    }
+    DeviceManagerNotify::GetInstance().OnDeviceTrustChange(pkgName, trustInfo);
     reply.WriteInt32(DM_OK);
     return DM_OK;
 }
@@ -3131,6 +3142,9 @@ ON_IPC_CMD(SERVER_SVR_TRUSTED_PEER_STATE_NOTIFY, MessageParcel &data, MessagePar
             authInfo, peer);
     } else if (deviceState == SERVICE_STATE_OFFLINE) {
         DeviceManagerNotify::GetInstance().OnServiceTrustedPeerOffline(regState.pkgName, regState.serviceId, peer);
+    } else if (deviceState == SERVICE_INFO_CHANGED) {
+        DeviceManagerNotify::GetInstance().OnServiceTrustedPeerChange(regState.pkgName, regState.serviceId,
+            authInfo, peer);
     } else {
         LOGE("unknown service state: %{public}d", deviceState);
     }

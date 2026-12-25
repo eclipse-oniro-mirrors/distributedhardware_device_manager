@@ -349,6 +349,37 @@ int32_t DmAuthMessageProcessor::DeleteSessionKeyToDP(int32_t userId, int32_t skI
     return DeviceProfileConnector::GetInstance().DeleteSessionKey(userId, skId);
 }
 
+/**
+ * @brief Fill biz and foreground user pair trust info into a service state bind parameter.
+ *        localUserId/peerUserId come from the auth context, authForm is derived from bindType.
+ */
+static void FillServiceStateBindParam(ServiceStateBindParameter &bindParam, const std::shared_ptr<DmAuthContext> &context,
+    int32_t bindType)
+{
+    bindParam.biz = context->biz;
+    DmTrustUserInfo trustInfo;
+    trustInfo.localUserId = context->accesser.userId;
+    trustInfo.peerUserId = context->accessee.userId;
+    trustInfo.peerAccountId = context->accessee.accountId;
+    trustInfo.authForm = static_cast<DmAuthForm>(bindType);
+    bindParam.trustUserInfos.push_back(trustInfo);
+}
+
+/**
+ * @brief Fill biz and foreground user pair trust info into a service trusted peer.
+ */
+static void FillServiceTrustedPeer(DmServiceTrustedPeer &peer, const std::shared_ptr<DmAuthContext> &context,
+    int32_t bindType)
+{
+    peer.biz = context->biz;
+    DmTrustUserInfo trustInfo;
+    trustInfo.localUserId = context->accesser.userId;
+    trustInfo.peerUserId = context->accessee.userId;
+    trustInfo.peerAccountId = context->accessee.accountId;
+    trustInfo.authForm = static_cast<DmAuthForm>(bindType);
+    peer.trustUserInfos.push_back(trustInfo);
+}
+
 void DmAuthMessageProcessor::SetAccessControlList(std::shared_ptr<DmAuthContext> context,
     DistributedDeviceProfile::AccessControlProfile &profile)
 {
@@ -566,6 +597,7 @@ static void UpdateMatchAccessControlProfile(std::shared_ptr<DmAuthContext> conte
         } else {
             ServiceStateBindParameter bindParam = {context->accesser.tokenId, context->accesser.pkgName,
                 DM_POINT_TO_POINT, context->accessee.deviceId, context->accessee.userId, serviceId};
+            FillServiceStateBindParam(bindParam, context, DM_POINT_TO_POINT);
             char deviceIdHash[DM_MAX_DEVICE_ID_LEN] = {0};
             Crypto::GetUdidHash(context->accessee.deviceId, reinterpret_cast<uint8_t *>(deviceIdHash));
             if (SoftbusCache::GetInstance().CheckIsOnline(std::string(deviceIdHash))) {
@@ -716,6 +748,7 @@ void DmAuthMessageProcessor::NotifyNonLnnAclBindResult(std::shared_ptr<DmAuthCon
             context->accesser.tokenId, context->accesser.pkgName, DM_POINT_TO_POINT,
             context->accessee.deviceId, context->accessee.userId, context->accessee.serviceId
         };
+        FillServiceStateBindParam(bindParam, context, DM_POINT_TO_POINT);
         char deviceIdHash[DM_MAX_DEVICE_ID_LEN] = {0};
         Crypto::GetUdidHash(context->accessee.deviceId, reinterpret_cast<uint8_t*>(deviceIdHash));
         if (SoftbusCache::GetInstance().CheckIsOnline(std::string(deviceIdHash))) {
@@ -735,6 +768,7 @@ void DmAuthMessageProcessor::NotifyNonLnnAclBindResult(std::shared_ptr<DmAuthCon
             peerDevice.peerDeviceName = context->accesser.deviceName;
             peerDevice.bindType = static_cast<int32_t>(authInfo.bindType);
             peerDevice.isOnline = true;
+            FillServiceTrustedPeer(peerDevice, context, static_cast<int32_t>(authInfo.bindType));
             context->listener->OnSvrTrustedPeerStateOnlineResult(authInfo, peerDevice);
         }
     }
@@ -896,6 +930,7 @@ int32_t DmAuthMessageProcessor::PutServiceAccessControlList(std::shared_ptr<DmAu
         }
         ServiceStateBindParameter bindParam = {context->accesser.tokenId, context->accesser.pkgName, DM_POINT_TO_POINT,
             context->accessee.deviceId, context->accessee.userId, context->accessee.serviceId};
+        FillServiceStateBindParam(bindParam, context, DM_POINT_TO_POINT);
         char deviceIdHash[DM_MAX_DEVICE_ID_LEN] = {0};
         Crypto::GetUdidHash(context->accessee.deviceId, reinterpret_cast<uint8_t *>(deviceIdHash));
         if (SoftbusCache::GetInstance().CheckIsOnline(std::string(deviceIdHash))) {

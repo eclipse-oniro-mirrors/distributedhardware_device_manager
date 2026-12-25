@@ -1773,6 +1773,51 @@ int32_t DeviceManagerServiceListener::OnServiceTrustedPeerOffline(const DmRegist
     LOGI("success.");
     return DM_OK;
 }
+
+int32_t DeviceManagerServiceListener::OnServiceTrustedPeerChange(const DmRegisterServiceState &regState,
+    const AuthInfo &authInfo, const DmServiceTrustedPeer &peer)
+{
+    LOGI("start.");
+    std::shared_ptr<IpcNotifySvrTrustedPeerStateReq> pReq = std::make_shared<IpcNotifySvrTrustedPeerStateReq>();
+    std::shared_ptr<IpcRsp> pRsp = std::make_shared<IpcRsp>();
+    ProcessInfo processInfo{regState.userId, regState.pkgName, static_cast<uint32_t>(regState.tokenId)};
+    pReq->SetDmRegisterServiceState(regState);
+    pReq->SetAuthInfo(authInfo);
+    pReq->SetDmServiceTrustedPeer(peer);
+    pReq->SetPeerState(DmServiceState::SERVICE_INFO_CHANGED);
+    pReq->SetServiceId(authInfo.localServiceId);
+    pReq->SetPkgName(regState.pkgName);
+    pReq->SetProcessInfo(processInfo);
+    int32_t ret = ipcServerListener_.SendRequest(SERVER_SVR_TRUSTED_PEER_STATE_NOTIFY, pReq, pRsp);
+    if (ret != DM_OK) {
+        LOGE("SERVER_SVR_TRUSTED_PEER_STATE_NOTIFY request failed.");
+        return ret;
+    }
+    LOGI("success.");
+    return DM_OK;
+}
+
+void DeviceManagerServiceListener::OnDeviceTrustChange(const DmDeviceTrustInfo &trustInfo)
+{
+    LOGI("udid %{public}s, authForm %{public}d, uuid %{public}s, biz %{public}s.",
+        GetAnonyString(trustInfo.udid).c_str(), static_cast<int32_t>(trustInfo.authForm),
+        GetAnonyString(trustInfo.uuid).c_str(), trustInfo.biz.c_str());
+    std::shared_ptr<IpcNotifyDevTrustChangeReq> pReq = std::make_shared<IpcNotifyDevTrustChangeReq>();
+    std::shared_ptr<IpcRsp> pRsp = std::make_shared<IpcRsp>();
+    int32_t userId = MultipleUserConnector::GetFirstForegroundUserId();
+    std::vector<ProcessInfo> processInfoVec = GetNotifyProcessInfoByUserId(userId,
+        DmCommonNotifyEvent::REG_REMOTE_DEVICE_TRUST_CHANGE);
+    for (const auto &item : processInfoVec) {
+        pReq->SetPkgName(item.pkgName);
+        pReq->SetUdid(trustInfo.udid);
+        pReq->SetUuid(trustInfo.uuid);
+        pReq->SetAuthForm(static_cast<int32_t>(trustInfo.authForm));
+        pReq->SetBiz(trustInfo.biz);
+        pReq->SetTrustUserInfos(trustInfo.trustUserInfos);
+        pReq->SetProcessInfo(item);
+        ipcServerListener_.SendRequest(REMOTE_DEVICE_TRUST_CHANGE, pReq, pRsp);
+    }
+}
 //LCOV_EXCL_STOP
 } // namespace DistributedHardware
 } // namespace OHOS
