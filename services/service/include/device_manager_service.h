@@ -49,6 +49,12 @@
 
 namespace OHOS {
 namespace DistributedHardware {
+struct DmTrustUserInfo {
+    int32_t localUserId;
+    int32_t peerUserId;
+    std::string peerAccountId;
+    DmAuthForm authForm;
+};
 class DeviceManagerService {
 DM_DECLARE_SINGLE_INSTANCE_BASE(DeviceManagerService);
 public:
@@ -276,8 +282,10 @@ public:
     int32_t GetTrustedDeviceListForAllForegroundUsers(const std::string &pkgName,
         std::vector<DmDeviceInfo> &deviceList);
     void MergeTrustedDevicesFromUsers(const std::string &queryPkgName, const std::string &pkgName,
-        const std::vector<int32_t> &foregroundUserIds, std::unordered_map<std::string, DmAuthForm> &mergedUdidMap);
+        const std::vector<int32_t> &foregroundUserIds, std::unordered_map<std::string, DmAuthForm> &mergedUdidMap,
+        std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfosMap);
     void BuildDeviceListFromTrustMap(const std::unordered_map<std::string, DmAuthForm> &mergedUdidMap,
+        const std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfosMap,
         const std::vector<DmDeviceInfo> &onlineDeviceList, std::vector<DmDeviceInfo> &deviceList);
 #endif
     void HandleDeviceUnBind(const char *peerUdid, const GroupInformation &groupInfo);

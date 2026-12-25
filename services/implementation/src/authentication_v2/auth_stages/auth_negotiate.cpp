@@ -170,7 +170,18 @@ int32_t AuthSinkNegotiateStateMachine::RespQueryAcceseeIds(std::shared_ptr<DmAut
         context->accessee.bindLevel = DmRole::DM_ROLE_USER;
     }
     if (context->isServiceBind) {
-        return SinkNegotiateService(context);
+        if (context->accessee.serviceId != 0 || !context->accessee.serviceCode.empty()) {
+            int32_t serviceRet = SinkNegotiateService(context);
+            if (serviceRet != DM_OK) {
+                return serviceRet;
+            }
+        } else if (context->subjectProxyOnes.empty()) {
+            LOGE("service id invalid.");
+            return ERR_DM_INPUT_PARA_INVALID;
+        }
+        if (context->subjectProxyOnes.empty()) {
+            return DM_OK;
+        }
     }
     context->accessee.tokenIdHash = Crypto::GetTokenIdHash(std::to_string(context->accessee.tokenId));
     context->accesser.isOnline = context->softbusConnector->CheckIsOnline(context->accesser.deviceIdHash, true);
