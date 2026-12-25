@@ -49,12 +49,6 @@
 
 namespace OHOS {
 namespace DistributedHardware {
-struct DmTrustUserInfo {
-    int32_t localUserId;
-    int32_t peerUserId;
-    std::string peerAccountId;
-    DmAuthForm authForm;
-};
 class DeviceManagerService {
 DM_DECLARE_SINGLE_INSTANCE_BASE(DeviceManagerService);
 public:

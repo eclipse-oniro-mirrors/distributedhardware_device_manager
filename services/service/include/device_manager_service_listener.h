@@ -73,6 +73,7 @@ public:
     void OnPinHolderEvent(const ProcessInfo &processInfo, DmPinHolderEvent event, int32_t result,
         const std::string &content) override;
     void OnDeviceTrustChange(const std::string &udid, const std::string &uuid, DmAuthForm authForm) override;
+    void OnDeviceTrustChange(const DmDeviceTrustInfo &trustInfo) override;
     void OnDeviceScreenStateChange(const ProcessInfo &processInfo, DmDeviceInfo &devInfo) override;
     void OnCredentialAuthStatus(const ProcessInfo &processInfo, const std::string &deviceList, uint16_t deviceTypeId,
                                 int32_t errcode) override;
@@ -121,6 +122,8 @@ public:
     int32_t OnServiceTrustedPeerOnline(const DmRegisterServiceState &regState, const AuthInfo &authInfo,
         const DmServiceTrustedPeer &peer) override;
     int32_t OnServiceTrustedPeerOffline(const DmRegisterServiceState &regState,
+        const DmServiceTrustedPeer &peer) override;
+    int32_t OnServiceTrustedPeerChange(const DmRegisterServiceState &regState, const AuthInfo &authInfo,
         const DmServiceTrustedPeer &peer) override;
     void OnSvrTrustedPeerStateOnlineResult(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) override;
 private:

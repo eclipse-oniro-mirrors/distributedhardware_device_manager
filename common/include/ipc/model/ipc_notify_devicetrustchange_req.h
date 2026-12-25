@@ -46,10 +46,28 @@ public:
     {
         uuid_ = uuid;
     }
+    const std::string &GetBiz() const
+    {
+        return biz_;
+    }
+    void SetBiz(const std::string &biz)
+    {
+        biz_ = biz;
+    }
+    const std::vector<DmTrustUserInfo> &GetTrustUserInfos() const
+    {
+        return trustUserInfos_;
+    }
+    void SetTrustUserInfos(const std::vector<DmTrustUserInfo> &trustUserInfos)
+    {
+        trustUserInfos_ = trustUserInfos;
+    }
 private:
     int32_t authForm_;
     std::string udid_;
     std::string uuid_;
+    std::string biz_;
+    std::vector<DmTrustUserInfo> trustUserInfos_;
 };
 } // namespace DistributedHardware
 } // namespace OHOS

@@ -162,6 +162,15 @@ public:
     {
     }
     virtual void OnDeviceTrustChange(const std::string &udid, const std::string &uuid, DmAuthForm authForm) = 0;
+    /**
+     * @brief Device trust state change with foreground user pair trust level and biz.
+     *        Default implementation forwards to the legacy single-value callback so that
+     *        existing inheritors keep working without code change.
+     */
+    virtual void OnDeviceTrustChange(const DmDeviceTrustInfo &trustInfo)
+    {
+        OnDeviceTrustChange(trustInfo.udid, trustInfo.uuid, trustInfo.authForm);
+    }
 };
 
 class DeviceScreenStatusCallback {
@@ -238,6 +247,12 @@ public:
     }
     virtual void OnServiceTrustedPeerOnline(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) = 0;
     virtual void OnServiceTrustedPeerOffline(const DmServiceTrustedPeer &peer) = 0;
+    /**
+     * @brief Service trusted relationship changed (ACL added or removed but not cleared to zero).
+     *        peer.trustUserInfos carries the foreground user pair trust level and peer.biz carries
+     *        the business identifier. Default implementation is empty for ABI compatibility.
+     */
+    virtual void OnServiceTrustedPeerChange(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) {}
 };
 } // namespace DistributedHardware
 } // namespace OHOS

@@ -151,6 +151,16 @@ public:
     virtual void OnDeviceTrustChange(const std::string &udid, const std::string &uuid, DmAuthForm authForm) = 0;
 
     /**
+     * @tc.name: IDeviceManagerServiceListener::OnDeviceTrustChange
+     * @tc.desc: Device trust state change with foreground user pair trust level and biz.
+     *           Default implementation degrades to the legacy single-value callback.
+     */
+    virtual void OnDeviceTrustChange(const DmDeviceTrustInfo &trustInfo)
+    {
+        OnDeviceTrustChange(trustInfo.udid, trustInfo.uuid, trustInfo.authForm);
+    }
+
+    /**
      * @tc.name: IDeviceManagerServiceListener::OnDeviceScreenStateChange
      * @tc.desc: Device Screen State Change of the DeviceManager Service Listener
      * @tc.type: FUNC
@@ -209,6 +219,20 @@ public:
         const DmServiceTrustedPeer &peer) = 0;
     virtual int32_t OnServiceTrustedPeerOffline(const DmRegisterServiceState &regState,
         const DmServiceTrustedPeer &peer) = 0;
+    /**
+     * @tc.name: IDeviceManagerServiceListener::OnServiceTrustedPeerChange
+     * @tc.desc: Service trusted relationship changed (ACL added or removed but not cleared to zero).
+     *           peer.trustUserInfos carries the foreground user pair trust level and peer.biz
+     *           carries the business identifier. Default implementation does nothing.
+     */
+    virtual int32_t OnServiceTrustedPeerChange(const DmRegisterServiceState &regState, const AuthInfo &authInfo,
+        const DmServiceTrustedPeer &peer)
+    {
+        (void)regState;
+        (void)authInfo;
+        (void)peer;
+        return 0;
+    }
     virtual void OnSvrTrustedPeerStateOnlineResult(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) = 0;
     virtual bool CheckScreenLockAndWakeUp(int32_t displayId) { return false; }
     virtual int32_t SubscribeScreenState(int32_t displayId) { return 0; }

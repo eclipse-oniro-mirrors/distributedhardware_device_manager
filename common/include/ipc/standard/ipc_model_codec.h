@@ -78,6 +78,10 @@ public:
     static bool DecodeAuthInfo(MessageParcel &parcel, AuthInfo &authInfo);
     static bool EncodeDmServiceTrustedPeer(const DmServiceTrustedPeer &peer, MessageParcel &parcel);
     static bool DecodeDmServiceTrustedPeer(MessageParcel &parcel, DmServiceTrustedPeer &peer);
+    static bool EncodeDmTrustUserInfos(const std::vector<DmTrustUserInfo> &trustUserInfos, MessageParcel &parcel);
+    static bool DecodeDmTrustUserInfos(MessageParcel &parcel, std::vector<DmTrustUserInfo> &trustUserInfos);
+    static bool EncodeDmDeviceTrustInfo(const DmDeviceTrustInfo &trustInfo, MessageParcel &parcel);
+    static bool DecodeDmDeviceTrustInfo(MessageParcel &parcel, DmDeviceTrustInfo &trustInfo);
 };
 } // namespace DistributedHardware
 } // namespace OHOS
