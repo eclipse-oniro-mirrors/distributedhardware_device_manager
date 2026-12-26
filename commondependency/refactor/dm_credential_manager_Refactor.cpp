@@ -60,6 +60,14 @@ void ClearPeerCredentialInfo(PeerCredentialInfo &peerCredentialInfo)
     ClearSensitiveString(peerCredentialInfo.peerDeviceId);
     ClearSensitiveString(peerCredentialInfo.peerCredentialId);
 }
+
+void ClearCredentialDataVec(std::vector<CredentialData> &vec, std::string &userId)
+{
+    for (auto &item : vec) {
+        ClearCredentialData(item);
+    }
+    ClearSensitiveString(userId);
+}
 } // namespace
 
 const int32_t LOCAL_CREDENTIAL_DEAL_TYPE = 1;
@@ -69,6 +77,17 @@ const int32_t SYMMETRY_CREDENTIAL_TYPE = 1;
 const int32_t UNKNOWN_CREDENTIAL_TYPE = 0;
 const int32_t SAME_ACCOUNT_TYPE = 1;
 const int32_t CROSS_ACCOUNT_TYPE = 2;
+
+int32_t MapAuthTypeToGroupType(int32_t authType)
+{
+    if (authType == SAME_ACCOUNT_TYPE) {
+        return IDENTICAL_ACCOUNT_GROUP;
+    }
+    if (authType == CROSS_ACCOUNT_TYPE) {
+        return ACROSS_ACCOUNT_AUTHORIZE_GROUP;
+    }
+    return authType;
+}
 
 constexpr const char* FIELD_CREDENTIAL_VERSION = "version";
 constexpr const char* FIELD_DEVICE_PK = "devicePk";
@@ -224,13 +243,7 @@ int32_t DmCredentialManager::ImportLocalCredential(const std::string &credential
         LOGE("auth type or user id or credential data string key not exist!");
         return ERR_DM_FAILED;
     }
-    int32_t authType = jsonObject[FIELD_AUTH_TYPE].Get<int32_t>();
-    if (authType == SAME_ACCOUNT_TYPE) {
-        authType = IDENTICAL_ACCOUNT_GROUP;
-    }
-    if (authType == CROSS_ACCOUNT_TYPE) {
-        authType = ACROSS_ACCOUNT_AUTHORIZE_GROUP;
-    }
+    int32_t authType = MapAuthTypeToGroupType(jsonObject[FIELD_AUTH_TYPE].Get<int32_t>());
     std::string userId = jsonObject[FIELD_USER_ID].Get<std::string>();
     requestId_ = GenRandLongLong(MIN_REQUEST_ID, MAX_REQUEST_ID);
 
@@ -238,35 +251,21 @@ int32_t DmCredentialManager::ImportLocalCredential(const std::string &credential
     jsonObject[FIELD_CREDENTIAL_DATA].Get(vecCredentialData);
     if (vecCredentialData.size() != 1) {
         LOGI("credentialData err");
-        for (auto &item : vecCredentialData) {
-            ClearCredentialData(item);
-        }
-        ClearSensitiveString(userId);
+        ClearCredentialDataVec(vecCredentialData, userId);
         return ERR_DM_FAILED;
     }
     LOGI("get credentialData success!");
     JsonObject jsonOutObj;
+    int32_t ret = DM_OK;
     if (GetCredentialData(credentialInfo, vecCredentialData[0], jsonOutObj) != DM_OK) {
         LOGE("failed to get credentialData field from input credential.");
-        for (auto &item : vecCredentialData) {
-            ClearCredentialData(item);
-        }
-        ClearSensitiveString(userId);
-        return ERR_DM_FAILED;
-    }
-    if (hiChainConnector_->CreateGroup(requestId_, authType, userId, jsonOutObj) != DM_OK) {
+        ret = ERR_DM_FAILED;
+    } else if (hiChainConnector_->CreateGroup(requestId_, authType, userId, jsonOutObj) != DM_OK) {
         LOGE("failed to create hichain group function.");
-        for (auto &item : vecCredentialData) {
-            ClearCredentialData(item);
-        }
-        ClearSensitiveString(userId);
-        return ERR_DM_FAILED;
+        ret = ERR_DM_FAILED;
     }
-    for (auto &item : vecCredentialData) {
-        ClearCredentialData(item);
-    }
-    ClearSensitiveString(userId);
-    return DM_OK;
+    ClearCredentialDataVec(vecCredentialData, userId);
+    return ret;
 }
 
 int32_t DmCredentialManager::DeleteCredential(const std::string &pkgName, const std::string &deleteInfo)
@@ -292,13 +291,7 @@ int32_t DmCredentialManager::DeleteCredential(const std::string &pkgName, const 
         return ERR_DM_FAILED;
     }
     int32_t processType = jsonObject[FIELD_PROCESS_TYPE].Get<int32_t>();
-    int32_t authType = jsonObject[FIELD_AUTH_TYPE].Get<int32_t>();
-    if (authType == SAME_ACCOUNT_TYPE) {
-        authType = IDENTICAL_ACCOUNT_GROUP;
-    }
-    if (authType == CROSS_ACCOUNT_TYPE) {
-        authType = ACROSS_ACCOUNT_AUTHORIZE_GROUP;
-    }
+    int32_t authType = MapAuthTypeToGroupType(jsonObject[FIELD_AUTH_TYPE].Get<int32_t>());
     std::string userId = jsonObject[FIELD_USER_ID].Get<std::string>();
     requestId_ = GenRandLongLong(MIN_REQUEST_ID, MAX_REQUEST_ID);
     int32_t ret = ERR_DM_FAILED;
@@ -504,9 +497,8 @@ int32_t DmCredentialManager::ImportRemoteCredential(const std::string &credentia
     }
     int32_t authType = jsonObject[FIELD_AUTH_TYPE].Get<int32_t>();
     std::string userId;
-    int32_t groupType = 0;
+    int32_t groupType = MapAuthTypeToGroupType(authType);
     if (authType == SAME_ACCOUNT_TYPE) {
-        groupType = IDENTICAL_ACCOUNT_GROUP;
         if (!IsString(jsonObject, FIELD_USER_ID)) {
             LOGE("userId string key not exist!");
             return ERR_DM_FAILED;
@@ -514,7 +506,6 @@ int32_t DmCredentialManager::ImportRemoteCredential(const std::string &credentia
             userId = jsonObject[FIELD_USER_ID].Get<std::string>();
         }
     } else if (authType == CROSS_ACCOUNT_TYPE) {
-        groupType = ACROSS_ACCOUNT_AUTHORIZE_GROUP;
         if (!IsString(jsonObject, FIELD_PEER_USER_ID)) {
             LOGE("peerUserId string key not exist!");
             return ERR_DM_FAILED;
@@ -577,7 +568,7 @@ int32_t DmCredentialManager::DeleteRemoteCredential(const std::string &deleteInf
     }
     int32_t authType = jsonObject[FIELD_AUTH_TYPE].Get<int32_t>();
     std::string userId;
-    int32_t groupType = 0;
+    int32_t groupType = MapAuthTypeToGroupType(authType);
     if (authType == SAME_ACCOUNT_TYPE) {
         if (!IsString(jsonObject, FIELD_USER_ID)) {
             LOGE("userId string key not exist.");
@@ -585,7 +576,6 @@ int32_t DmCredentialManager::DeleteRemoteCredential(const std::string &deleteInf
         } else {
             userId = jsonObject[FIELD_USER_ID].Get<std::string>();
         }
-        groupType = IDENTICAL_ACCOUNT_GROUP;
     } else if (authType == CROSS_ACCOUNT_TYPE) {
         if (!IsString(jsonObject, FIELD_PEER_USER_ID)) {
             LOGE("peerUserId string key not exist.");
@@ -593,7 +583,6 @@ int32_t DmCredentialManager::DeleteRemoteCredential(const std::string &deleteInf
         } else {
             userId = jsonObject[FIELD_PEER_USER_ID].Get<std::string>();
         }
-        groupType = ACROSS_ACCOUNT_AUTHORIZE_GROUP;
     }
     JsonObject jsonDeviceList;
     if (GetDeleteDeviceList(jsonObject, jsonDeviceList) != DM_OK) {
