@@ -3139,7 +3139,7 @@ ON_IPC_CMD(SERVER_SVR_TRUSTED_PEER_STATE_NOTIFY, MessageParcel &data, MessagePar
     } else if (deviceState == SERVICE_STATE_OFFLINE) {
         DeviceManagerNotify::GetInstance().OnServiceTrustedPeerOffline(regState.pkgName, regState.serviceId, peer);
     } else if (deviceState == SERVICE_INFO_CHANGED) {
-        DeviceManagerNotify::GetInstance().OnServiceTrustedPeerChange(regState.pkgName, regState.serviceId,
+        DeviceManagerNotify::GetInstance().OnServiceTrustChange(regState.pkgName, regState.serviceId,
             authInfo, peer);
     } else {
         LOGE("unknown service state: %{public}d", deviceState);

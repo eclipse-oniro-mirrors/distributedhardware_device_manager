@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Copyright (c) 2025-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -171,8 +171,6 @@ const char* TITLE = "title";
 const char* DM_BUSINESS_ID = "business_id";
 const char* PARAM_KEY_IS_SERVICE_BIND = "isServiceBind";
 const char* PARAM_KEY_BIZ = "biz";
-const char* PARAM_KEY_BENEFIT_BUSINESS = "benefitBusiness";
-const char* PARAM_KEY_TARGET_SERVICE_ID = "targetServiceId";
 const char* PARAM_KEY_PEER_PKG_NAME = "PEER_PKG_NAME";
 const char* TAG_TRUST_USER_INFOS = "trustUserInfos";
 const char* TAG_TRUST_LOCAL_USER_ID = "localUserId";
