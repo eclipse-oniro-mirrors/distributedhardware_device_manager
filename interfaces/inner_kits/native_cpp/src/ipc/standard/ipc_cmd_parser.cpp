@@ -1719,13 +1719,9 @@ ON_IPC_CMD(REMOTE_DEVICE_TRUST_CHANGE, MessageParcel &data, MessageParcel &reply
     trustInfo.udid = udid;
     trustInfo.uuid = uuid;
     trustInfo.authForm = static_cast<DmAuthForm>(authForm);
-    // biz and trustUserInfos are appended for the mixed binding feature; an older service
-    // does not write them, in which case the default values are kept.
-    std::string biz;
-    if (data.ReadString(biz)) {
-        trustInfo.biz = biz;
-        IpcModelCodec::DecodeDmTrustUserInfos(data, trustInfo.trustUserInfos);
-    }
+    // trustUserInfos is appended for the mixed binding feature; an older service does not
+    // write it, in which case the default value is kept.
+    IpcModelCodec::DecodeDmTrustUserInfos(data, trustInfo.trustUserInfos);
     DeviceManagerNotify::GetInstance().OnDeviceTrustChange(pkgName, trustInfo);
     reply.WriteInt32(DM_OK);
     return DM_OK;

@@ -249,7 +249,7 @@ public:
     virtual void OnServiceTrustedPeerOffline(const DmServiceTrustedPeer &peer) = 0;
     /**
      * @brief Service trusted relationship changed (ACL added or removed but not cleared to zero).
-     *        peer.trustUserInfos carries the foreground user pair trust level and peer.biz carries
+     *        peer.trustUserInfos carries the foreground user pair trust level and the biz
      *        the business identifier. Default implementation is empty for ABI compatibility.
      */
     virtual void OnServiceTrustedPeerChange(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) {}

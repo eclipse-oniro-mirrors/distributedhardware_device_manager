@@ -649,12 +649,14 @@ typedef struct DmServiceInfo {
 
 /**
  * @brief Trust info of one foreground user pair (local user <-> peer user).
+ *        One user pair may be bound by multiple businesses, so biz is carried as a list.
+ *        authForm keeps the highest trust level among all bindings of this user pair.
  */
 typedef struct DmTrustUserInfo {
     int32_t localUserId = -1;
     int32_t peerUserId = -1;
-    std::string peerAccountId = "";
     DmAuthForm authForm = DmAuthForm::INVALID_TYPE;
+    std::vector<std::string> bizList;
 } DmTrustUserInfo;
 
 typedef struct ServiceStateBindParameter {
@@ -664,7 +666,6 @@ typedef struct ServiceStateBindParameter {
     std::string peerUdid = "";
     int32_t peerUserId = 0;
     int64_t serviceId = -1;
-    std::string biz = "";
     std::vector<DmTrustUserInfo> trustUserInfos;
 } ServiceStateBindParameter;
 typedef struct ServiceSyncInfo {
@@ -842,18 +843,18 @@ struct DmServiceTrustedPeer {
     int32_t bindType = 0;
     bool isOnline = false;
     std::string peerNetworkId;
-    std::string biz = "";
     std::vector<DmTrustUserInfo> trustUserInfos;
 };
 
 /**
- * @brief Device trust state change info, carries foreground user pair trust level and biz.
+ * @brief Device trust state change info. Two devices may have multiple biz bindings, so biz is
+ *        carried inside each DmTrustUserInfo instead of as a single value here.
+ *        authForm keeps the highest trust level among all user pairs of the two devices.
  */
 typedef struct DmDeviceTrustInfo {
     std::string udid = "";
     std::string uuid = "";
     DmAuthForm authForm = DmAuthForm::INVALID_TYPE;
-    std::string biz = "";
     std::vector<DmTrustUserInfo> trustUserInfos;
 } DmDeviceTrustInfo;
 } // namespace DistributedHardware

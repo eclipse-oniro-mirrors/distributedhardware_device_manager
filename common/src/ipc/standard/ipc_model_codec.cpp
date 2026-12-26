@@ -868,7 +868,6 @@ bool IpcModelCodec::EncodeDmServiceTrustedPeer(const DmServiceTrustedPeer &peer,
     bRet = (bRet && parcel.WriteInt32(peer.bindType));
     bRet = (bRet && parcel.WriteBool(peer.isOnline));
     bRet = (bRet && parcel.WriteString(peer.peerNetworkId));
-    bRet = (bRet && parcel.WriteString(peer.biz));
     bRet = (bRet && EncodeDmTrustUserInfos(peer.trustUserInfos, parcel));
     return bRet;
 }
@@ -880,14 +879,9 @@ bool IpcModelCodec::DecodeDmServiceTrustedPeer(MessageParcel &parcel, DmServiceT
     READ_HELPER_RET(parcel, Int32, peer.bindType, false);
     READ_HELPER_RET(parcel, Bool, peer.isOnline, false);
     READ_HELPER_RET(parcel, String, peer.peerNetworkId, false);
-    // Fields below are appended for the mixed binding feature. A peer running an older
-    // version does not write them, so a failed read keeps the default value instead of
+    // trustUserInfos is appended for the mixed binding feature. A peer running an older
+    // version does not write it, so a failed read keeps the default value instead of
     // breaking the whole decode.
-    if (!parcel.ReadString(peer.biz)) {
-        LOGW("read biz failed, keep default.");
-        peer.biz = "";
-        return true;
-    }
     if (!DecodeDmTrustUserInfos(parcel, peer.trustUserInfos)) {
         LOGW("read trustUserInfos failed, keep default.");
         peer.trustUserInfos.clear();
@@ -909,8 +903,8 @@ bool IpcModelCodec::EncodeDmTrustUserInfos(const std::vector<DmTrustUserInfo> &t
     for (const auto &info : trustUserInfos) {
         bool bRet = parcel.WriteInt32(info.localUserId);
         bRet = (bRet && parcel.WriteInt32(info.peerUserId));
-        bRet = (bRet && parcel.WriteString(info.peerAccountId));
         bRet = (bRet && parcel.WriteInt32(static_cast<int32_t>(info.authForm)));
+        bRet = (bRet && EncodeStringList(info.bizList, parcel));
         if (!bRet) {
             LOGE("write trustUserInfo failed.");
             return false;
@@ -935,11 +929,54 @@ bool IpcModelCodec::DecodeDmTrustUserInfos(MessageParcel &parcel, std::vector<Dm
         DmTrustUserInfo info;
         READ_HELPER_RET(parcel, Int32, info.localUserId, false);
         READ_HELPER_RET(parcel, Int32, info.peerUserId, false);
-        READ_HELPER_RET(parcel, String, info.peerAccountId, false);
         int32_t authForm = static_cast<int32_t>(DmAuthForm::INVALID_TYPE);
         READ_HELPER_RET(parcel, Int32, authForm, false);
         info.authForm = static_cast<DmAuthForm>(authForm);
+        if (!DecodeStringList(parcel, info.bizList)) {
+            LOGE("read bizList failed.");
+            return false;
+        }
         trustUserInfos.push_back(info);
+    }
+    return true;
+}
+
+bool IpcModelCodec::EncodeStringList(const std::vector<std::string> &strList, MessageParcel &parcel)
+{
+    size_t size = strList.size();
+    if (size > IPC_VECTOR_MAX_SIZE) {
+        LOGE("string list size %{public}zu is invalid.", size);
+        return false;
+    }
+    if (!parcel.WriteUint32(static_cast<uint32_t>(size))) {
+        LOGE("write string list size failed.");
+        return false;
+    }
+    for (const auto &str : strList) {
+        if (!parcel.WriteString(str)) {
+            LOGE("write string list item failed.");
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IpcModelCodec::DecodeStringList(MessageParcel &parcel, std::vector<std::string> &strList)
+{
+    strList.clear();
+    uint32_t size = 0;
+    if (!parcel.ReadUint32(size)) {
+        LOGE("read string list size failed.");
+        return false;
+    }
+    if (size > IPC_VECTOR_MAX_SIZE) {
+        LOGE("string list size %{public}u is invalid.", size);
+        return false;
+    }
+    for (uint32_t i = 0; i < size; ++i) {
+        std::string str;
+        READ_HELPER_RET(parcel, String, str, false);
+        strList.push_back(str);
     }
     return true;
 }
@@ -950,7 +987,6 @@ bool IpcModelCodec::EncodeDmDeviceTrustInfo(const DmDeviceTrustInfo &trustInfo, 
     bRet = (bRet && parcel.WriteString(trustInfo.udid));
     bRet = (bRet && parcel.WriteString(trustInfo.uuid));
     bRet = (bRet && parcel.WriteInt32(static_cast<int32_t>(trustInfo.authForm)));
-    bRet = (bRet && parcel.WriteString(trustInfo.biz));
     bRet = (bRet && EncodeDmTrustUserInfos(trustInfo.trustUserInfos, parcel));
     return bRet;
 }
@@ -962,11 +998,6 @@ bool IpcModelCodec::DecodeDmDeviceTrustInfo(MessageParcel &parcel, DmDeviceTrust
     int32_t authForm = static_cast<int32_t>(DmAuthForm::INVALID_TYPE);
     READ_HELPER_RET(parcel, Int32, authForm, false);
     trustInfo.authForm = static_cast<DmAuthForm>(authForm);
-    if (!parcel.ReadString(trustInfo.biz)) {
-        LOGW("read biz failed, keep default.");
-        trustInfo.biz = "";
-        return true;
-    }
     if (!DecodeDmTrustUserInfos(parcel, trustInfo.trustUserInfos)) {
         LOGW("read trustUserInfos failed, keep default.");
         trustInfo.trustUserInfos.clear();
