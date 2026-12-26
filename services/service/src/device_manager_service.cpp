@@ -5201,8 +5201,18 @@ void DeviceManagerService::MergeTrustedDevicesFromUsers(const std::string &query
             } else {
                 mergedUdidMap[peerUdid] = GetHigherAuthForm(it->second, entry.second);
             }
-            DmTrustUserInfo trustInfo = { fgUserId, entry.first.userId, entry.first.accountId, entry.second };
-            trustUserInfosMap[peerUdid].push_back(trustInfo);
+        }
+        // Collect the biz list of every user pair with one ACL scan for this foreground user.
+        // authForm from the aggregation is the highest of each user pair, consistent with udidMap.
+        std::unordered_map<std::string, std::vector<DmTrustUserInfo>> userPairInfos;
+        char localDeviceId[DEVICE_UUID_LENGTH] = {0};
+        GetDevUdid(localDeviceId, DEVICE_UUID_LENGTH);
+        DeviceProfileConnector::GetInstance().GetUserPairTrustInfos(std::string(localDeviceId), fgUserId, "", -1,
+            userPairInfos);
+        for (const auto &info : userPairInfos) {
+            for (const auto &userPair : info.second) {
+                trustUserInfosMap[info.first].push_back(userPair);
+            }
         }
     }
 }
@@ -5217,8 +5227,12 @@ static void AppendTrustUserInfos(DmDeviceInfo &devInfo, const std::vector<DmTrus
         JsonObject trustInfo;
         trustInfo[TAG_TRUST_LOCAL_USER_ID] = info.localUserId;
         trustInfo[TAG_TRUST_PEER_USER_ID] = info.peerUserId;
-        trustInfo[TAG_TRUST_PEER_ACCOUNT_ID] = info.peerAccountId;
         trustInfo[TAG_TRUST_AUTH_FORM] = static_cast<int32_t>(info.authForm);
+        JsonObject bizArray(JsonCreateType::JSON_CREATE_TYPE_ARRAY);
+        for (const auto &biz : info.bizList) {
+            bizArray.PushBack(biz);
+        }
+        trustInfo[TAG_TRUST_BIZ_LIST] = bizArray.Dump();
         trustUserArray.PushBack(trustInfo);
     }
     JsonObject extraJson;

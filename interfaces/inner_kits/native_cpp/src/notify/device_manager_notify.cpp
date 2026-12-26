@@ -1026,8 +1026,9 @@ void DeviceManagerNotify::DeviceTrustChange(const std::shared_ptr<DevTrustChange
 
 void DeviceManagerNotify::OnDeviceTrustChange(const std::string &pkgName, const DmDeviceTrustInfo &trustInfo)
 {
-    LOGI("PkgName %{public}s, udid %{public}s, authForm %{public}d, biz %{public}s", pkgName.c_str(),
-        GetAnonyString(trustInfo.udid).c_str(), static_cast<int32_t>(trustInfo.authForm), trustInfo.biz.c_str());
+    LOGI("PkgName %{public}s, udid %{public}s, authForm %{public}d, trustUserInfos size %{public}zu",
+        pkgName.c_str(), GetAnonyString(trustInfo.udid).c_str(), static_cast<int32_t>(trustInfo.authForm),
+        trustInfo.trustUserInfos.size());
     if (pkgName.empty() || trustInfo.authForm < DmAuthForm::INVALID_TYPE ||
         trustInfo.authForm > DmAuthForm::ACROSS_ACCOUNT) {
         LOGE("Invalid parameter, pkgName is empty or authForm is invalid.");

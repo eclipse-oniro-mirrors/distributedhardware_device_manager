@@ -302,6 +302,18 @@ public:
     DM_EXPORT std::vector<DistributedDeviceProfile::AccessControlProfile>
         GetAllAccessControlProfile();
     DM_EXPORT std::vector<DistributedDeviceProfile::AccessControlProfile> GetAllAclIncludeLnnAcl();
+    /**
+     * @brief Aggregate active ACLs of one local user into per peer-user trust infos with one scan.
+     *        Each DmTrustUserInfo keeps the highest authForm and the whole biz list of that user pair.
+     * @param localDeviceId udid of the local device.
+     * @param localUserId  id of the local user.
+     * @param peerDeviceId if not empty, only ACLs with this peer device are aggregated.
+     * @param peerUserId   if not negative, only ACLs with this peer user are aggregated.
+     * @param trustUserInfos output, keyed by peer device udid; each entry is one user pair.
+     */
+    DM_EXPORT int32_t GetUserPairTrustInfos(const std::string &localDeviceId, int32_t localUserId,
+        const std::string &peerDeviceId, int32_t peerUserId,
+        std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfos);
     DM_EXPORT void DeleteAccessControlById(int64_t accessControlId);
     DM_EXPORT int32_t HandleUserSwitched(const std::string &localUdid,
         const std::vector<std::string> &deviceVec, int32_t currentUserId, int32_t beforeUserId);

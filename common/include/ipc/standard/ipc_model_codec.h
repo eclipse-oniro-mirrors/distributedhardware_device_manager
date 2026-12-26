@@ -80,6 +80,8 @@ public:
     static bool DecodeDmServiceTrustedPeer(MessageParcel &parcel, DmServiceTrustedPeer &peer);
     static bool EncodeDmTrustUserInfos(const std::vector<DmTrustUserInfo> &trustUserInfos, MessageParcel &parcel);
     static bool DecodeDmTrustUserInfos(MessageParcel &parcel, std::vector<DmTrustUserInfo> &trustUserInfos);
+    static bool EncodeStringList(const std::vector<std::string> &strList, MessageParcel &parcel);
+    static bool DecodeStringList(MessageParcel &parcel, std::vector<std::string> &strList);
     static bool EncodeDmDeviceTrustInfo(const DmDeviceTrustInfo &trustInfo, MessageParcel &parcel);
     static bool DecodeDmDeviceTrustInfo(MessageParcel &parcel, DmDeviceTrustInfo &trustInfo);
 };

@@ -1799,9 +1799,9 @@ int32_t DeviceManagerServiceListener::OnServiceTrustedPeerChange(const DmRegiste
 
 void DeviceManagerServiceListener::OnDeviceTrustChange(const DmDeviceTrustInfo &trustInfo)
 {
-    LOGI("udid %{public}s, authForm %{public}d, uuid %{public}s, biz %{public}s.",
+    LOGI("udid %{public}s, authForm %{public}d, uuid %{public}s, trustUserInfos size %{public}zu.",
         GetAnonyString(trustInfo.udid).c_str(), static_cast<int32_t>(trustInfo.authForm),
-        GetAnonyString(trustInfo.uuid).c_str(), trustInfo.biz.c_str());
+        GetAnonyString(trustInfo.uuid).c_str(), trustInfo.trustUserInfos.size());
     std::shared_ptr<IpcNotifyDevTrustChangeReq> pReq = std::make_shared<IpcNotifyDevTrustChangeReq>();
     std::shared_ptr<IpcRsp> pRsp = std::make_shared<IpcRsp>();
     int32_t userId = MultipleUserConnector::GetFirstForegroundUserId();
@@ -1812,7 +1812,6 @@ void DeviceManagerServiceListener::OnDeviceTrustChange(const DmDeviceTrustInfo &
         pReq->SetUdid(trustInfo.udid);
         pReq->SetUuid(trustInfo.uuid);
         pReq->SetAuthForm(static_cast<int32_t>(trustInfo.authForm));
-        pReq->SetBiz(trustInfo.biz);
         pReq->SetTrustUserInfos(trustInfo.trustUserInfos);
         pReq->SetProcessInfo(item);
         ipcServerListener_.SendRequest(REMOTE_DEVICE_TRUST_CHANGE, pReq, pRsp);

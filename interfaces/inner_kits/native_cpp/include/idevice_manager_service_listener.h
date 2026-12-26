@@ -222,8 +222,8 @@ public:
     /**
      * @tc.name: IDeviceManagerServiceListener::OnServiceTrustedPeerChange
      * @tc.desc: Service trusted relationship changed (ACL added or removed but not cleared to zero).
-     *           peer.trustUserInfos carries the foreground user pair trust level and peer.biz
-     *           carries the business identifier. Default implementation does nothing.
+     *           peer.trustUserInfos carries the foreground user pair trust level and the biz
+     *           list of every user pair. Default implementation does nothing.
      */
     virtual int32_t OnServiceTrustedPeerChange(const DmRegisterServiceState &regState, const AuthInfo &authInfo,
         const DmServiceTrustedPeer &peer)

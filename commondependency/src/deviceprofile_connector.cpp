@@ -61,6 +61,25 @@ namespace {
 const int32_t DM_SUPPORT_ACL_AGING_VERSION_NUM = 1;
 const std::string DM_VERSION_STR_5_1_0 = DM_VERSION_5_1_0;
 const std::vector<std::string> DM_SUPPORT_ACL_AGING_VERSIONS = {DM_VERSION_STR_5_1_0};
+
+DmAuthForm BindTypePriorityToAuthForm(uint32_t priority)
+{
+    if (priority == IDENTICAL_ACCOUNT_TYPE) {
+        return DmAuthForm::IDENTICAL_ACCOUNT;
+    }
+    if (priority == SHARE_TYPE) {
+        return DmAuthForm::SHARE;
+    }
+    if (priority == DEVICE_PEER_TO_PEER_TYPE || priority == APP_PEER_TO_PEER_TYPE ||
+        priority == SERVICE_PEER_TO_PEER_TYPE) {
+        return DmAuthForm::PEER_TO_PEER;
+    }
+    if (priority == APP_ACROSS_ACCOUNT_TYPE || priority == DEVICE_ACROSS_ACCOUNT_TYPE ||
+        priority == SERVICE_ACROSS_ACCOUNT_TYPE) {
+        return DmAuthForm::ACROSS_ACCOUNT;
+    }
+    return DmAuthForm::INVALID_TYPE;
+}
 constexpr uint32_t AUTH_EXT_WHITE_LIST_NUM = 1;
 constexpr const static char* g_extWhiteList[AUTH_EXT_WHITE_LIST_NUM] = {
     "CastEngineService",
@@ -3624,7 +3643,7 @@ DM_EXPORT bool DeviceProfileConnector::IsLnnAcl(const DistributedDeviceProfile::
     }
 
     JsonObject extJson(extraData);
-    if (extJson.IsDiscarded() || !IsStringSilent(extJson, ACL_IS_LNN_ACL_KEY)) {
+    if (extJson.IsDiscarded() || !IsString(extJson, ACL_IS_LNN_ACL_KEY)) {
         return false;
     }
 
@@ -5017,7 +5036,7 @@ std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> DeviceProfileConnec
     std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> deviceIdMap;
     for (auto &item : profilesFilter) {
         std::string trustDeviceId = item.GetTrustDeviceId();
-        LOGI("deviceId: %{public}s, status: %{public}d, acer: %{public}d, acee: %{public}d",
+        LOGI("trustDeviceId: %{public}s, status: %{public}d, acerUserId: %{public}d, aceeUserId: %{public}d",
             GetAnonyString(trustDeviceId).c_str(), item.GetStatus(), item.GetAccesser().GetAccesserUserId(),
             item.GetAccessee().GetAccesseeUserId());
         if (trustDeviceId == deviceId || item.GetStatus() != ACTIVE) {
@@ -5025,7 +5044,7 @@ std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> DeviceProfileConnec
         }
         DmDiscoveryInfo discoveryInfo = {pkgName, deviceId};
         int32_t bindType = HandleDmAuthForm(item, discoveryInfo);
-        LOGI("authForm is %{public}d.", bindType);
+        LOGI("The udid %{public}s in ACL authForm is %{public}d.", GetAnonyString(trustDeviceId).c_str(), bindType);
         if (bindType == DmAuthForm::INVALID_TYPE) {
             continue;
         }
@@ -5326,6 +5345,68 @@ int32_t DeviceProfileConnector::GetServiceIdByDisplayIdAndServiceCode(int64_t di
     }
     LOGE("failed, displayId and serviceCode not match");
     return ERR_DM_SERVICE_INFO_NOT_EXIST;
+}
+
+int32_t DeviceProfileConnector::GetUserPairTrustInfos(const std::string &localDeviceId, int32_t localUserId,
+    const std::string &peerDeviceId, int32_t peerUserId,
+    std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfos)
+{
+    LOGI("localUserId: %{public}d, peerUserId: %{public}d", localUserId, peerUserId);
+    trustUserInfos.clear();
+    std::vector<AccessControlProfile> profiles = GetAllAclIncludeLnnAcl();
+    // key: peerDeviceId + peerUserId; value: highest bind type priority of this user pair
+    std::map<std::pair<std::string, int32_t>, uint32_t> highestPriorityMap;
+    std::map<std::pair<std::string, int32_t>, std::vector<std::string>> bizListMap;
+    for (auto &item : profiles) {
+        if (IsLnnAcl(item) || item.GetStatus() != ACTIVE) {
+            continue;
+        }
+        std::string peerDevId;
+        int32_t peerUid = -1;
+        std::string localDevIdInAcl;
+        if (item.GetAccesser().GetAccesserUserId() == localUserId) {
+            localDevIdInAcl = item.GetAccesser().GetAccesserDeviceId();
+            peerDevId = item.GetAccessee().GetAccesseeDeviceId();
+            peerUid = item.GetAccessee().GetAccesseeUserId();
+        } else if (item.GetAccessee().GetAccesseeUserId() == localUserId) {
+            localDevIdInAcl = item.GetAccessee().GetAccesseeDeviceId();
+            peerDevId = item.GetAccesser().GetAccesserDeviceId();
+            peerUid = item.GetAccesser().GetAccesserUserId();
+        } else {
+            continue;
+        }
+        if (localDevIdInAcl != localDeviceId) {
+            continue;
+        }
+        if (!peerDeviceId.empty() && peerDevId != peerDeviceId) {
+            continue;
+        }
+        if (peerUserId >= 0 && peerUid != peerUserId) {
+            continue;
+        }
+        auto key = std::make_pair(peerDevId, peerUid);
+        uint32_t priority = static_cast<uint32_t>(GetAuthForm(item, peerDevId, localDeviceId));
+        auto prioIt = highestPriorityMap.find(key);
+        if (prioIt == highestPriorityMap.end()) {
+            highestPriorityMap[key] = priority;
+        } else if (priority > prioIt->second) {
+            prioIt->second = priority;
+        }
+        std::string biz = item.GetBiz();
+        std::vector<std::string> &bizList = bizListMap[key];
+        if (!biz.empty() && std::find(bizList.begin(), bizList.end(), biz) == bizList.end()) {
+            bizList.push_back(biz);
+        }
+    }
+    for (auto &entry : highestPriorityMap) {
+        DmTrustUserInfo info;
+        info.localUserId = localUserId;
+        info.peerUserId = entry.first.second;
+        info.authForm = BindTypePriorityToAuthForm(entry.second);
+        info.bizList = bizListMap[entry.first];
+        trustUserInfos[entry.first.first].push_back(info);
+    }
+    return DM_OK;
 }
 
 } // namespace DistributedHardware

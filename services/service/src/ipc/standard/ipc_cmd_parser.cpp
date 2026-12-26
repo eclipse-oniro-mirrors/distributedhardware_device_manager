@@ -1611,11 +1611,7 @@ ON_IPC_SET_REQUEST(REMOTE_DEVICE_TRUST_CHANGE, std::shared_ptr<IpcReq> pBaseReq,
         LOGE("write uuid code failed");
         return ERR_DM_IPC_WRITE_FAILED;
     }
-    // biz and trustUserInfos are appended for the mixed binding feature.
-    if (!data.WriteString(pReq->GetBiz())) {
-        LOGE("write biz failed");
-        return ERR_DM_IPC_WRITE_FAILED;
-    }
+    // trustUserInfos is appended for the mixed binding feature.
     if (!IpcModelCodec::EncodeDmTrustUserInfos(pReq->GetTrustUserInfos(), data)) {
         LOGE("write trustUserInfos failed");
         return ERR_DM_IPC_WRITE_FAILED;
