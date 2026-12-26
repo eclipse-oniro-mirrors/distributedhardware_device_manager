@@ -175,6 +175,119 @@ public:
         const std::string &remoteUdid, const std::vector<int32_t> &remoteUserIds);
     DM_EXPORT std::map<int32_t, int32_t> GetUserIdAndBindLevel(
         const std::string &localUdid, const std::string &peerUdid);
+#ifdef CAR_DEVICE_ENABLE
+    std::vector<DistributedDeviceProfile::AccessControlProfile> GetAclProfileByUserIdAndAccountId(
+        int32_t localUserId, const std::string &localAccountId, const std::string &localUdid,
+        const std::string &peerUdid);
+    DM_EXPORT std::map<int32_t, int32_t> GetUserIdAndBindLevel(int32_t localUserId,
+        const std::string &localAccountId, const std::string &localUdid, const std::string &peerUdid,
+        DmDeviceInfo &devInfo);
+#endif
+    DM_EXPORT void UpdateACL(std::string &localUdid, const std::vector<int32_t> &localUserIds,
+        const std::string &remoteUdid, const std::vector<int32_t> &remoteFrontUserIds,
+        const std::vector<int32_t> &remoteBackUserIds, DmOfflineParam &offlineParam);
+    DM_EXPORT std::multimap<std::string, int32_t> GetDevIdAndUserIdByActHash(
+        const std::string &localUdid, const std::string &peerUdid, int32_t peerUserId,
+        const std::string &peerAccountHash);
+    DM_EXPORT std::multimap<std::string, int32_t> GetDeviceIdAndUserId(
+        const std::string &localUdid, int32_t localUserId);
+    DM_EXPORT void HandleSyncBackgroundUserIdEvent(
+        const std::vector<int32_t> &remoteUserIds, const std::string &remoteUdid,
+        const std::vector<int32_t> &localUserIds, std::string &localUdid,
+        std::vector<DmUserRemovedServiceInfo> &serviceInfos);
+    DM_EXPORT int32_t DeleteSessionKey(int32_t userId, int32_t sessionKeyId);
+    DM_EXPORT int32_t GetSessionKey(int32_t userId, int32_t sessionKeyId,
+        std::vector<unsigned char> &sessionKeyArray);
+    DM_EXPORT int32_t SubscribeDeviceProfileInited(
+        sptr<DistributedDeviceProfile::IDpInitedCallback> dpInitedCallback);
+    DM_EXPORT int32_t UnSubscribeDeviceProfileInited();
+    DM_EXPORT int32_t PutAllTrustedDevices(
+        const std::vector<DistributedDeviceProfile::TrustedDeviceInfo> &deviceInfos);
+    DM_EXPORT int32_t CheckDeviceInfoPermission(const std::string &localUdid,
+        const std::string &peerDeviceId);
+    DM_EXPORT int32_t UpdateAclDeviceName(const std::string &udid,
+        const std::string &newDeviceName, bool isLocal = false);
+    DM_EXPORT int32_t PutLocalServiceInfo(
+        const DistributedDeviceProfile::LocalServiceInfo &localServiceInfo);
+    DM_EXPORT int32_t DeleteLocalServiceInfo(const std::string &bundleName,
+        int32_t pinExchangeType);
+    DM_EXPORT int32_t UpdateLocalServiceInfo(
+        const DistributedDeviceProfile::LocalServiceInfo &localServiceInfo);
+    DM_EXPORT int32_t GetLocalServiceInfoByBundleNameAndPinExchangeType(
+        const std::string &bundleName, int32_t pinExchangeType,
+        DistributedDeviceProfile::LocalServiceInfo &localServiceInfo);
+    DM_EXPORT int32_t PutSessionKey(int32_t userId, const std::vector<unsigned char> &sessionKeyArray,
+        int32_t &sessionKeyId);
+    int32_t HandleUserStop(int32_t stopUserId, const std::string &stopEventUdid);
+    int32_t HandleUserStop(int32_t stopUserId, const std::string &localUdid,
+        const std::vector<std::string> &acceptEventUdids);
+    DM_EXPORT std::string IsAuthNewVersion(int32_t bindLevel, std::string localUdid, std::string remoteUdid,
+        int32_t tokenId, int32_t userId);
+    DM_EXPORT std::vector<DistributedDeviceProfile::AccessControlProfile> GetAclProfileByDeviceIdAndUserId(
+        const std::string &deviceId, int32_t userId, const std::string &remoteDeviceId);
+    DM_EXPORT std::vector<DistributedDeviceProfile::AccessControlProfile> HandleGetAclByDevIdAndUserId(
+        const std::string &deviceId, int32_t userId, const std::string &remoteDeviceId);
+    DM_EXPORT std::vector<DistributedDeviceProfile::AccessControlProfile> GetAclList(const std::string localUdid,
+        int32_t localUserId, const std::string remoteUdid, int32_t remoteUserId);
+    DM_EXPORT bool ChecksumAcl(DistributedDeviceProfile::AccessControlProfile &acl,
+        std::vector<std::string> &acLStrList);
+    DM_EXPORT std::string AccessToStr(DistributedDeviceProfile::AccessControlProfile acl);
+    DM_EXPORT int32_t GetVersionByExtra(std::string &extraInfo, std::string &dmVersion);
+    DM_EXPORT void GetAllVerionAclMap(DistributedDeviceProfile::AccessControlProfile &acl,
+        std::map<std::string, std::vector<std::string>> &aclMap, std::string dmVersion = "");
+    void GenerateAclHash(DistributedDeviceProfile::AccessControlProfile &acl,
+        std::map<std::string, std::vector<std::string>> &aclMap, const std::string &dmVersion);
+    DM_EXPORT int32_t CheckIsSameAccountByUdidHash(const std::string &udidHash);
+    DM_EXPORT int32_t GetAclListHashStr(const DevUserInfo &localDevUserInfo,
+        const DevUserInfo &remoteDevUserInfo, std::string &aclListHash, std::string dmVersion = "");
+    DM_EXPORT bool IsLnnAcl(const DistributedDeviceProfile::AccessControlProfile &profile);
+    DM_EXPORT void CacheAcerAclId(const DistributedDeviceProfile::AccessControlProfile &profile,
+        std::vector<DmAclIdParam> &aclInfos);
+    DM_EXPORT void CacheAceeAclId(const DistributedDeviceProfile::AccessControlProfile &profile,
+        std::vector<DmAclIdParam> &aclInfos);
+    DM_EXPORT void AclHashItemToJson(JsonItemObject &itemObject, const AclHashItem &value);
+    DM_EXPORT void AclHashVecToJson(JsonItemObject &itemObject, const std::vector<AclHashItem> &values);
+    DM_EXPORT void AclHashItemFromJson(const JsonItemObject &itemObject, AclHashItem &value);
+    DM_EXPORT void AclHashVecFromJson(const JsonItemObject &itemObject, std::vector<AclHashItem> &values);
+    void DeleteCacheAcl(std::vector<int64_t> delAclIdVec,
+        std::vector<DistributedDeviceProfile::AccessControlProfile> &profiles);
+    DM_EXPORT int32_t HandleAccountCommonEvent(const std::string &localUdid, const std::vector<std::string> &deviceVec,
+        const std::vector<int32_t> &foregroundUserIds, const std::vector<int32_t> &backgroundUserIds,
+        std::vector<DmUserRemovedServiceInfo> &serviceInfos);
+    DM_EXPORT bool CheckSrcAccessControl(const DmAccessCaller &caller, const std::string &srcUdid,
+        const DmAccessCallee &callee, const std::string &sinkUdid);
+    DM_EXPORT bool CheckSinkAccessControl(const DmAccessCaller &caller, const std::string &srcUdid,
+        const DmAccessCallee &callee, const std::string &sinkUdid);
+    DM_EXPORT bool CheckSrcIsSameAccount(const DmAccessCaller &caller, const std::string &srcUdid,
+        const DmAccessCallee &callee, const std::string &sinkUdid);
+    DM_EXPORT bool CheckSinkIsSameAccount(const DmAccessCaller &caller, const std::string &srcUdid,
+        const DmAccessCallee &callee, const std::string &sinkUdid);
+    DM_EXPORT void DeleteHoDevice(const std::string &peerUdid, const std::vector<int32_t> &foreGroundUserIds,
+        const std::vector<int32_t> &backGroundUserIds);
+    DM_EXPORT bool IsAllowAuthAlways(const std::string &localUdid, int32_t userId, const std::string &peerUdid,
+        const std::string &pkgName, int64_t tokenId);
+    int32_t GetAllAuthOnceAclInfos(std::unordered_set<AuthOnceAclInfo, AuthOnceAclInfoHash> &aclInfos);
+    DM_EXPORT void DeleteDpInvalidAcl();
+    DM_EXPORT bool CheckUserIdIsForegroundUserId(const int32_t userId);
+    DM_EXPORT void GetAuthTypeByUdidHash(const std::string &udidHash, const std::string &pkgName,
+        DMLocalServiceInfoAuthType &authType);
+    DM_EXPORT std::unordered_set<int32_t> GetActiveAuthOncePeerUserId(const std::string &peerUdid,
+        int32_t localUserId);
+    DM_EXPORT std::unordered_set<AuthOnceAclInfo, AuthOnceAclInfoHash> GetAuthOnceAclInfos(
+        const std::string &peerUdid);
+    DM_EXPORT bool AuthOnceAclIsActive(const std::string &peerUdid, int32_t peerUserId, int32_t localUserId);
+    DM_EXPORT bool CheckAccessControlProfileByTokenId(int32_t tokenId);
+    DM_EXPORT int32_t GetServiceInfosByUdid(const std::string &udid,
+        std::vector<DistributedDeviceProfile::ServiceInfo> &serviceInfos);
+    DM_EXPORT int32_t GetServiceInfosByUdidAndUserId(const std::string &udid, int32_t userId,
+        std::vector<DistributedDeviceProfile::ServiceInfo> &serviceInfos);
+    DM_EXPORT int32_t GetServiceInfoByUdidAndServiceId(const std::string &udid, int64_t serviceId,
+        DistributedDeviceProfile::ServiceInfo &dpServiceInfo);
+    DM_EXPORT int32_t PutServiceInfo(const DistributedDeviceProfile::ServiceInfo &dpServiceInfo);
+    DM_EXPORT int32_t DeleteServiceInfo(const DistributedDeviceProfile::ServiceInfo &serviceInfo);
+    DM_EXPORT void GetPeerTokenIdForServiceProxyUnbind(int32_t userId, uint64_t localTokenId,
+        const std::string &peerUdid, int64_t serviceId, std::vector<uint64_t> &peerTokenId);
+    DM_EXPORT void GetInvalidSkIdAcl(std::map<std::string, DmOfflineParam> &invalidAclMap);
 
     DM_EXPORT void HandleDistributedAccountLogin(const std::string &localUdid, int32_t userId,
         const std::string &accountId);
