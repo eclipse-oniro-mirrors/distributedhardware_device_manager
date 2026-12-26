@@ -39,44 +39,40 @@ std::shared_ptr<IDmDeviceAuthCallback> HiChainAuthConnector::dmDeviceAuthCallbac
 std::map<int64_t, std::shared_ptr<IDmDeviceAuthCallback>> HiChainAuthConnector::dmDeviceAuthCallbackMap_;
 ffrt::mutex HiChainAuthConnector::dmDeviceAuthCallbackMutex_;
 
-void HiChainAuthConnector::FreeJsonString(char *&jsonStr)
+void HiChainAuthConnector::ClearSensitiveBuffer(char *buffer)
 {
-    if (jsonStr == nullptr) {
+    if (buffer == nullptr) {
         return;
     }
-    size_t dataLen = strlen(jsonStr);
+    size_t dataLen = strlen(buffer);
     if (dataLen > 0) {
-        (void)memset_s(jsonStr, dataLen, 0, dataLen);
+        (void)memset_s(buffer, dataLen, 0, dataLen);
     }
+}
+
+void HiChainAuthConnector::FreeJsonString(char *&jsonStr)
+{
+    ClearSensitiveBuffer(jsonStr);
     cJSON_free(jsonStr);
     jsonStr = nullptr;
 }
 
 void HiChainAuthConnector::FreeCharArray(char *&charArray)
 {
-    if (charArray == nullptr) {
-        return;
-    }
-    size_t dataLen = strlen(charArray);
-    if (dataLen > 0) {
-        (void)memset_s(charArray, dataLen, 0, dataLen);
-    }
+    ClearSensitiveBuffer(charArray);
     free(charArray);
     charArray = nullptr;
 }
 
 void HiChainAuthConnector::DestroyCredInfo(const CredManager *credManager, char *&info)
 {
+    ClearSensitiveBuffer(info);
     if (info == nullptr) {
         return;
     }
     if (credManager == nullptr) {
         FreeJsonString(info);
         return;
-    }
-    size_t dataLen = strlen(info);
-    if (dataLen > 0) {
-        (void)memset_s(info, dataLen, 0, dataLen);
     }
     credManager->destroyInfo(&info);
 }
@@ -137,9 +133,10 @@ int32_t HiChainAuthConnector::UnRegisterHiChainAuthCallbackById(int64_t id)
 std::shared_ptr<IDmDeviceAuthCallback> HiChainAuthConnector::GetDeviceAuthCallback(int64_t id)
 {
     std::lock_guard<ffrt::mutex> lock(dmDeviceAuthCallbackMutex_);
-    if (dmDeviceAuthCallbackMap_.find(id) != dmDeviceAuthCallbackMap_.end()) {
+    auto iter = dmDeviceAuthCallbackMap_.find(id);
+    if (iter != dmDeviceAuthCallbackMap_.end()) {
         LOGD("dmDeviceAuthCallbackMap_ id: %{public}" PRId64 ".", id);
-        return dmDeviceAuthCallbackMap_[id];
+        return iter->second;
     }
     LOGD("dmDeviceAuthCallbackMap_ not found, id: %{public}"
         PRId64 ".", id);
@@ -148,10 +145,79 @@ std::shared_ptr<IDmDeviceAuthCallback> HiChainAuthConnector::GetDeviceAuthCallba
     return dmDeviceAuthCallback_;
 }
 
-int32_t HiChainAuthConnector::AuthDevice(const std::string &pinCode, int32_t osAccountId, int64_t requestId)
+bool HiChainAuthConnector::GetCallbackForNotify(int64_t requestId,
+    std::shared_ptr<IDmDeviceAuthCallback> &callback)
+{
+    callback = GetDeviceAuthCallback(requestId);
+    if (callback == nullptr) {
+        LOGE("dmDeviceAuthCallback_ is nullptr.");
+        return false;
+    }
+    return true;
+}
+
+const CredManager *HiChainAuthConnector::GetCredManagerChecked()
+{
+    const CredManager *credManager = GetCredMgrInstance();
+    if (credManager == nullptr) {
+        LOGE("credManager is null.");
+    }
+    return credManager;
+}
+
+const CredAuthManager *HiChainAuthConnector::GetCredAuthManagerChecked()
+{
+    const CredAuthManager *credAuthManager = GetCredAuthInstance();
+    if (credAuthManager == nullptr) {
+        LOGE("credAuthManager is null.");
+    }
+    return credAuthManager;
+}
+
+void HiChainAuthConnector::LogPinCodeHash(const std::string &pinCode)
 {
     std::string pinCodeHash = GetAnonyString(Crypto::Sha256(pinCode));
     LOGI("pinCodeHash: %{public}s", pinCodeHash.c_str());
+}
+
+bool HiChainAuthConnector::IsHichainDataLenValid(uint32_t dataLen)
+{
+    if (dataLen > HICHAIN_DATA_SIZE) {
+        LOGE("dataLen = %{public}u is invalid.", dataLen);
+        return false;
+    }
+    return true;
+}
+
+std::string HiChainAuthConnector::BuildCredDeviceParam(int32_t osAccountId, const std::string &deviceId)
+{
+    JsonObject jsonObj;
+    jsonObj["osAccountId"] = osAccountId;
+    jsonObj["deviceId"] = deviceId;
+    jsonObj["acquireType"] = AcquireType::P2P_BIND;
+    jsonObj["flag"] = 1;
+    return jsonObj.Dump();
+}
+
+int32_t HiChainAuthConnector::InvokeAuthCredentialChecked(int32_t osAccountId, int64_t authReqId,
+    const std::string &authParams)
+{
+    const CredAuthManager *credAuthManager = GetCredAuthManagerChecked();
+    if (credAuthManager == nullptr) {
+        return ERR_DM_FAILED;
+    }
+    int32_t ret = credAuthManager->authCredential(osAccountId, authReqId, authParams.c_str(),
+        &deviceAuthCallback_);
+    if (ret != HC_SUCCESS) {
+        LOGE("failed ret %{public}d.", ret);
+        return ERR_DM_FAILED;
+    }
+    return DM_OK;
+}
+
+int32_t HiChainAuthConnector::AuthDevice(const std::string &pinCode, int32_t osAccountId, int64_t requestId)
+{
+    LogPinCodeHash(pinCode);
     JsonObject authParamJson;
     authParamJson["osAccountId"] = osAccountId;
     authParamJson["pinCode"] = pinCode;
@@ -184,9 +250,8 @@ int32_t HiChainAuthConnector::ProcessAuthData(int64_t requestId, std::string aut
 int32_t HiChainAuthConnector::ProcessCredData(int64_t authReqId, const std::string &data)
 {
     LOGI("start.");
-    const CredAuthManager *credAuthManager = GetCredAuthInstance();
+    const CredAuthManager *credAuthManager = GetCredAuthManagerChecked();
     if (credAuthManager == nullptr) {
-        LOGE("credAuthManager is null.");
         return ERR_DM_FAILED;
     }
     int32_t ret = credAuthManager->processCredData(authReqId, reinterpret_cast<const uint8_t *>(data.c_str()),
@@ -202,9 +267,8 @@ int32_t HiChainAuthConnector::ProcessCredData(int64_t authReqId, const std::stri
 int32_t HiChainAuthConnector::AddCredential(int32_t osAccountId, const std::string &authParams, std::string &credId)
 {
     char *returnData = nullptr;
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     int32_t ret = credManager->addCredential(osAccountId, authParams.c_str(), &returnData);
@@ -224,9 +288,8 @@ int32_t HiChainAuthConnector::ExportCredential(int32_t osAccountId, const std::s
 {
     LOGI("start. osAccountId=%{public}d, credId=%{public}s", osAccountId, GetAnonyString(credId).c_str());
     char *returnData = nullptr;
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     int32_t ret = credManager->exportCredential(osAccountId, credId.c_str(), &returnData);
@@ -250,9 +313,8 @@ int32_t HiChainAuthConnector::AgreeCredential(int32_t osAccountId, const std::st
 {
     LOGI("start.");
     char *returnData = nullptr;
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     int32_t ret = credManager->agreeCredential(osAccountId, selfCredId.c_str(), authParams.c_str(), &returnData);
@@ -271,9 +333,8 @@ int32_t HiChainAuthConnector::DeleteCredential(int32_t osAccountId, const std::s
 {
     LOGI("start. osAccountId=%{public}d, credId=%{public}s", osAccountId,
         GetAnonyString(creId).c_str());
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     int32_t ret = credManager->deleteCredential(osAccountId, creId.c_str());
@@ -294,11 +355,6 @@ int32_t HiChainAuthConnector::AuthCredential(int32_t osAccountId, int64_t authRe
         LOGE("credId and pinCode is empty.");
         return ERR_DM_FAILED;
     }
-    const CredAuthManager *credAuthManager = GetCredAuthInstance();
-    if (credAuthManager == nullptr) {
-        LOGE("credAuthManager is null.");
-        return ERR_DM_FAILED;
-    }
     JsonObject jsonAuthParam;
     if (!credId.empty()) {
         jsonAuthParam["credId"] = credId;
@@ -307,68 +363,46 @@ int32_t HiChainAuthConnector::AuthCredential(int32_t osAccountId, int64_t authRe
         jsonAuthParam["pinCode"] = pinCode;
     }
     std::string authParams = jsonAuthParam.Dump();
-    int32_t ret = credAuthManager->authCredential(osAccountId, authReqId, authParams.c_str(),
-        &deviceAuthCallback_);
-    if (ret != HC_SUCCESS) {
-        LOGE("failed ret %{public}d.", ret);
-        return ERR_DM_FAILED;
-    }
-    LOGI("leave.");
-    return DM_OK;
+    return InvokeAuthCredentialChecked(osAccountId, authReqId, authParams);
 }
 
 int32_t HiChainAuthConnector::AuthCredentialPinCode(int32_t osAccountId, int64_t authReqId,
     const std::string &pinCode)
 {
-    std::string pinCodeHash = GetAnonyString(Crypto::Sha256(pinCode));
-    LOGI("pinCodeHash: %{public}s", pinCodeHash.c_str());
+    LogPinCodeHash(pinCode);
     if (static_cast<int32_t>(pinCode.size()) < MIN_PINCODE_SIZE) {
         LOGE("pinCode size is %{public}zu.", pinCode.size());
-        return ERR_DM_FAILED;
-    }
-    const CredAuthManager *credAuthManager = GetCredAuthInstance();
-    if (credAuthManager == nullptr) {
-        LOGE("credAuthManager is null.");
         return ERR_DM_FAILED;
     }
     JsonObject jsonAuthParam;
     jsonAuthParam[FIELD_PIN_CODE] = pinCode;
     jsonAuthParam[FIELD_SERVICE_PKG_NAME] = std::string(DM_PKG_NAME);
     std::string authParams = jsonAuthParam.Dump();
-    int32_t ret = credAuthManager->authCredential(osAccountId, authReqId, authParams.c_str(),
-        &deviceAuthCallback_);
-    if (ret != HC_SUCCESS) {
-        LOGE("failed ret %{public}d.", ret);
-        return ERR_DM_FAILED;
-    }
-    return DM_OK;
+    return InvokeAuthCredentialChecked(osAccountId, authReqId, authParams);
 }
 
 bool HiChainAuthConnector::onTransmit(int64_t requestId, const uint8_t *data, uint32_t dataLen)
 {
     LOGI("AuthDevice onTransmit, requestId %{public}" PRId64, requestId);
-    if (dataLen > HICHAIN_DATA_SIZE) {
-        LOGE("dataLen = %{public}u is invalid.", dataLen);
+    if (!IsHichainDataLenValid(dataLen)) {
         return false;
     }
     CHECK_NULL_RETURN(data, false);
-    auto dmDeviceAuthCallback = GetDeviceAuthCallback(requestId);
-    if (dmDeviceAuthCallback == nullptr) {
-        LOGE("dmDeviceAuthCallback_ is nullptr.");
+    std::shared_ptr<IDmDeviceAuthCallback> callback;
+    if (!GetCallbackForNotify(requestId, callback)) {
         return false;
     }
-    return dmDeviceAuthCallback->AuthDeviceTransmit(requestId, data, dataLen);
+    return callback->AuthDeviceTransmit(requestId, data, dataLen);
 }
 
 char *HiChainAuthConnector::onRequest(int64_t requestId, int operationCode, const char *reqParams)
 {
     LOGI("start.");
-    auto dmDeviceAuthCallback = GetDeviceAuthCallback(requestId);
-    if (dmDeviceAuthCallback == nullptr) {
-        LOGE("dmDeviceAuthCallback_ is nullptr.");
+    std::shared_ptr<IDmDeviceAuthCallback> callback;
+    if (!GetCallbackForNotify(requestId, callback)) {
         return nullptr;
     }
-    return dmDeviceAuthCallback->AuthDeviceRequest(requestId, operationCode, reqParams);
+    return callback->AuthDeviceRequest(requestId, operationCode, reqParams);
 }
 
 void HiChainAuthConnector::onFinish(int64_t requestId, int operationCode, const char *returnData)
@@ -376,12 +410,11 @@ void HiChainAuthConnector::onFinish(int64_t requestId, int operationCode, const 
     LOGI("reqId:%{public}" PRId64 ", operation:%{public}d.",
         requestId, operationCode);
     (void)returnData;
-    auto dmDeviceAuthCallback = GetDeviceAuthCallback(requestId);
-    if (dmDeviceAuthCallback == nullptr) {
-        LOGE("dmDeviceAuthCallback_ is nullptr.");
+    std::shared_ptr<IDmDeviceAuthCallback> callback;
+    if (!GetCallbackForNotify(requestId, callback)) {
         return;
     }
-    dmDeviceAuthCallback->AuthDeviceFinish(requestId);
+    callback->AuthDeviceFinish(requestId);
 }
 
 void HiChainAuthConnector::onError(int64_t requestId, int operationCode, int errorCode, const char *errorReturn)
@@ -390,33 +423,30 @@ void HiChainAuthConnector::onError(int64_t requestId, int operationCode, int err
         requestId, operationCode, errorCode);
     (void)operationCode;
     (void)errorReturn;
-    auto dmDeviceAuthCallback = GetDeviceAuthCallback(requestId);
-    if (dmDeviceAuthCallback == nullptr) {
-        LOGE("dmDeviceAuthCallback_ is nullptr.");
+    std::shared_ptr<IDmDeviceAuthCallback> callback;
+    if (!GetCallbackForNotify(requestId, callback)) {
         return;
     }
     int32_t dmErrorCode = ERR_DM_FAILED;
     if (errorCode == PROOF_MISMATCH) {
         dmErrorCode = ERR_DM_HICHAIN_PROOFMISMATCH;
     }
-    dmDeviceAuthCallback->AuthDeviceError(requestId, dmErrorCode);
+    callback->AuthDeviceError(requestId, dmErrorCode);
 }
 
 void HiChainAuthConnector::onSessionKeyReturned(int64_t requestId, const uint8_t *sessionKey,
     uint32_t sessionKeyLen)
 {
     LOGI("start.");
-    if (sessionKeyLen > HICHAIN_DATA_SIZE) {
-        LOGE("sessionKeyLen = %{public}u is invalid.", sessionKeyLen);
+    if (!IsHichainDataLenValid(sessionKeyLen)) {
         return;
     }
     CHECK_NULL_VOID(sessionKey);
-    auto dmDeviceAuthCallback = GetDeviceAuthCallback(requestId);
-    if (dmDeviceAuthCallback == nullptr) {
-        LOGE("dmDeviceAuthCallback_ is nullptr.");
+    std::shared_ptr<IDmDeviceAuthCallback> callback;
+    if (!GetCallbackForNotify(requestId, callback)) {
         return;
     }
-    dmDeviceAuthCallback->AuthDeviceSessionKey(requestId, sessionKey, sessionKeyLen);
+    callback->AuthDeviceSessionKey(requestId, sessionKey, sessionKeyLen);
 }
 
 int32_t HiChainAuthConnector::ExecuteCredentialOp(int32_t operationCode, const std::string &requestParam,
@@ -430,6 +460,25 @@ int32_t HiChainAuthConnector::ExecuteCredentialOp(int32_t operationCode, const s
         return ERR_DM_FAILED;
     }
     return DM_OK;
+}
+
+int32_t HiChainAuthConnector::ExecuteCredentialOpNoResult(int32_t operationCode,
+    const std::string &requestParam)
+{
+    char *returnData = nullptr;
+    int32_t ret = ExecuteCredentialOp(operationCode, requestParam, returnData);
+    FreeJsonString(returnData);
+    return ret;
+}
+
+bool HiChainAuthConnector::ExecuteCredOpForPublicKey(int32_t operationCode, const std::string &requestParam,
+    std::string &publicKey)
+{
+    char *returnData = nullptr;
+    if (ExecuteCredentialOp(operationCode, requestParam, returnData) != DM_OK) {
+        return false;
+    }
+    return GetPublicKeyFromReturnData(returnData, publicKey);
 }
 
 bool HiChainAuthConnector::GetPublicKeyFromReturnData(char *&returnData, std::string &publicKey)
@@ -456,17 +505,8 @@ int32_t HiChainAuthConnector::GenerateCredential(std::string &localUdid, int32_t
     std::string &publicKey)
 {
     LOGI("start.");
-    JsonObject jsonObj;
-    jsonObj["osAccountId"] = osAccountId;
-    jsonObj["deviceId"] = localUdid;
-    jsonObj["acquireType"] = AcquireType::P2P_BIND;
-    jsonObj["flag"] = 1;
-    std::string requestParam = jsonObj.Dump();
-    char *returnData = nullptr;
-    if (ExecuteCredentialOp(CRED_OP_CREATE, requestParam, returnData) != DM_OK) {
-        return ERR_DM_FAILED;
-    }
-    if (!GetPublicKeyFromReturnData(returnData, publicKey)) {
+    std::string requestParam = BuildCredDeviceParam(osAccountId, localUdid);
+    if (!ExecuteCredOpForPublicKey(CRED_OP_CREATE, requestParam, publicKey)) {
         return ERR_DM_FAILED;
     }
     return DM_OK;
@@ -483,28 +523,15 @@ bool HiChainAuthConnector::QueryCredential(std::string &localUdid, int32_t osAcc
     jsonObj["acquireType"] = AcquireType::P2P_BIND;
     jsonObj["flag"] = 1;
     std::string requestParam = jsonObj.Dump();
-    char *returnData = nullptr;
-    if (ExecuteCredentialOp(CRED_OP_QUERY, requestParam, returnData) != DM_OK) {
-        return false;
-    }
     std::string publicKey;
-    return GetPublicKeyFromReturnData(returnData, publicKey);
+    return ExecuteCredOpForPublicKey(CRED_OP_QUERY, requestParam, publicKey);
 }
 
 int32_t HiChainAuthConnector::GetCredential(std::string &localUdid, int32_t osAccountId, std::string &publicKey)
 {
     LOGI("start");
-    JsonObject jsonObj;
-    jsonObj["osAccountId"] = osAccountId;
-    jsonObj["deviceId"] = localUdid;
-    jsonObj["acquireType"] = AcquireType::P2P_BIND;
-    jsonObj["flag"] = 1;
-    std::string requestParam = jsonObj.Dump();
-    char *returnData = nullptr;
-    if (ExecuteCredentialOp(CRED_OP_QUERY, requestParam, returnData) != DM_OK) {
-        return ERR_DM_FAILED;
-    }
-    if (!GetPublicKeyFromReturnData(returnData, publicKey)) {
+    std::string requestParam = BuildCredDeviceParam(osAccountId, localUdid);
+    if (!ExecuteCredOpForPublicKey(CRED_OP_QUERY, requestParam, publicKey)) {
         return ERR_DM_FAILED;
     }
     return DM_OK;
@@ -522,10 +549,7 @@ int32_t HiChainAuthConnector::ImportCredential(int32_t osAccountId, int32_t peer
     jsonObj["acquireType"] = AcquireType::P2P_BIND;
     jsonObj["publicKey"] = publicKey;
     std::string requestParam = jsonObj.Dump();
-    char *returnData = nullptr;
-    int32_t ret = ExecuteCredentialOp(CRED_OP_IMPORT, requestParam, returnData);
-    FreeJsonString(returnData);
-    return ret;
+    return ExecuteCredentialOpNoResult(CRED_OP_IMPORT, requestParam);
 }
 
 int32_t HiChainAuthConnector::DeleteCredential(const std::string &deviceId, int32_t userId, int32_t peerUserId)
@@ -538,19 +562,29 @@ int32_t HiChainAuthConnector::DeleteCredential(const std::string &deviceId, int3
     jsonObj["osAccountId"] = userId;
     jsonObj["peerOsAccountId"] = peerUserId;
     std::string requestParam = jsonObj.Dump();
-    char *returnData = nullptr;
-    int32_t ret = ExecuteCredentialOp(CRED_OP_DELETE, requestParam, returnData);
-    FreeJsonString(returnData);
-    return ret;
+    return ExecuteCredentialOpNoResult(CRED_OP_DELETE, requestParam);
+}
+
+int32_t HiChainAuthConnector::QueryCredInfoData(const CredManager *credManager, int32_t userId,
+    const std::string &credId, char *&returnCredInfo)
+{
+    int32_t ret = credManager->queryCredInfoByCredId(userId, credId.c_str(), &returnCredInfo);
+    if (ret != DM_OK) {
+        LOGE("[HICHAIN]::QueryCredInfoByCredId failed, ret: %{public}d.", ret);
+        return ret;
+    }
+    if (returnCredInfo == nullptr) {
+        LOGE("[HICHAIN]::QueryCredInfoByCredId return null info.");
+        return ERR_DM_FAILED;
+    }
+    return DM_OK;
 }
 
 int32_t HiChainAuthConnector::QueryAndAppendCredInfo(const CredManager *credManager, int32_t userId,
     const std::string &credId, JsonObject &resultJson)
 {
     char *returnCredInfo = nullptr;
-    int32_t ret = credManager->queryCredInfoByCredId(userId, credId.c_str(), &returnCredInfo);
-    if (ret != DM_OK || returnCredInfo == nullptr) {
-        LOGE("fail to query credential info.");
+    if (QueryCredInfoData(credManager, userId, credId, returnCredInfo) != DM_OK) {
         FreeJsonString(returnCredInfo);
         return ERR_DM_FAILED;
     }
@@ -565,8 +599,14 @@ int32_t HiChainAuthConnector::QueryAndAppendCredInfo(const CredManager *credMana
 }
 
 int32_t HiChainAuthConnector::AppendAllCredInfo(const CredManager *credManager, int32_t userId,
-    const JsonObject &credIdListJson, JsonObject &resultJson)
+    char *credIdList, JsonObject &resultJson)
 {
+    JsonObject credIdListJson(credIdList);
+    FreeJsonString(credIdList);
+    if (credIdListJson.IsDiscarded()) {
+        LOGE("credential id list to jsonStr error");
+        return ERR_DM_FAILED;
+    }
     for (const auto& element : credIdListJson.Items()) {
         if (!element.IsString()) {
             continue;
@@ -583,9 +623,8 @@ int32_t HiChainAuthConnector::AppendAllCredInfo(const CredManager *credManager, 
 int32_t HiChainAuthConnector::QueryCredentialInfo(int32_t userId, const JsonObject &queryParams,
     JsonObject &resultJson)
 {
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     char *credIdList = nullptr;
@@ -595,13 +634,7 @@ int32_t HiChainAuthConnector::QueryCredentialInfo(int32_t userId, const JsonObje
         FreeJsonString(credIdList);
         return ERR_DM_FAILED;
     }
-    JsonObject credIdListJson(credIdList);
-    FreeJsonString(credIdList);
-    if (credIdListJson.IsDiscarded()) {
-        LOGE("credential id list to jsonStr error");
-        return ERR_DM_FAILED;
-    }
-    ret = AppendAllCredInfo(credManager, userId, credIdListJson, resultJson);
+    ret = AppendAllCredInfo(credManager, userId, credIdList, resultJson);
     if (ret != DM_OK) {
         return ERR_DM_FAILED;
     }
@@ -611,9 +644,8 @@ int32_t HiChainAuthConnector::QueryCredentialInfo(int32_t userId, const JsonObje
 int32_t HiChainAuthConnector::QueryCredInfoByCredId(int32_t userId, const std::string &credId,
     JsonObject &resultJson)
 {
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     return QueryAndAppendCredInfo(credManager, userId, credId, resultJson);
@@ -635,21 +667,15 @@ int32_t HiChainAuthConnector::UpdateAuthorizedAppList(const CredManager *credMan
 int32_t HiChainAuthConnector::AddTokensToCredential(const std::string &credId, int32_t userId,
     std::vector<std::string> &tokenIds)
 {
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     char *returnCredInfo = nullptr;
-    int32_t ret = credManager->queryCredInfoByCredId(userId, credId.c_str(), &returnCredInfo);
+    int32_t ret = QueryCredInfoData(credManager, userId, credId, returnCredInfo);
     if (ret != DM_OK) {
-        LOGE("[HICHAIN]::QueryCredInfoByCredId failed, ret: %{public}d.", ret);
         FreeCharArray(returnCredInfo);
         return ret;
-    }
-    if (returnCredInfo == nullptr) {
-        LOGE("[HICHAIN]::QueryCredInfoByCredId return null info.");
-        return ERR_DM_FAILED;
     }
     JsonObject credInfoJson(returnCredInfo);
     FreeCharArray(returnCredInfo);
@@ -668,9 +694,8 @@ int32_t HiChainAuthConnector::AddTokensToCredential(const std::string &credId, i
 int32_t HiChainAuthConnector::UpdateCredential(const std::string &credId, int32_t userId,
     std::vector<std::string> &tokenIds)
 {
-    const CredManager *credManager = GetCredMgrInstance();
+    const CredManager *credManager = GetCredManagerChecked();
     if (credManager == nullptr) {
-        LOGE("credManager is null.");
         return ERR_DM_FAILED;
     }
     return UpdateAuthorizedAppList(credManager, credId, userId, tokenIds);

@@ -84,11 +84,24 @@ private:
     void FreeJsonString(char *&jsonStr);
     void FreeCharArray(char *&charArray);
     void DestroyCredInfo(const CredManager *credManager, char *&info);
+    void ClearSensitiveBuffer(char *buffer);
+    bool GetCallbackForNotify(int64_t requestId, std::shared_ptr<IDmDeviceAuthCallback> &callback);
+    const CredManager *GetCredManagerChecked();
+    const CredAuthManager *GetCredAuthManagerChecked();
+    void LogPinCodeHash(const std::string &pinCode);
+    bool IsHichainDataLenValid(uint32_t dataLen);
+    std::string BuildCredDeviceParam(int32_t osAccountId, const std::string &deviceId);
+    int32_t InvokeAuthCredentialChecked(int32_t osAccountId, int64_t authReqId, const std::string &authParams);
     int32_t ExecuteCredentialOp(int32_t operationCode, const std::string &requestParam, char *&returnData);
+    int32_t ExecuteCredentialOpNoResult(int32_t operationCode, const std::string &requestParam);
+    bool ExecuteCredOpForPublicKey(int32_t operationCode, const std::string &requestParam,
+        std::string &publicKey);
     bool GetPublicKeyFromReturnData(char *&returnData, std::string &publicKey);
+    int32_t QueryCredInfoData(const CredManager *credManager, int32_t userId, const std::string &credId,
+        char *&returnCredInfo);
     int32_t QueryAndAppendCredInfo(const CredManager *credManager, int32_t userId, const std::string &credId,
         JsonObject &resultJson);
-    int32_t AppendAllCredInfo(const CredManager *credManager, int32_t userId, const JsonObject &credIdListJson,
+    int32_t AppendAllCredInfo(const CredManager *credManager, int32_t userId, char *credIdList,
         JsonObject &resultJson);
     int32_t UpdateAuthorizedAppList(const CredManager *credManager, const std::string &credId, int32_t userId,
         const std::vector<std::string> &appList);
