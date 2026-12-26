@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -184,8 +184,6 @@ DM_EXPORT extern const char* TITLE;
 DM_EXPORT extern const char* DM_BUSINESS_ID;
 DM_EXPORT extern const char* PARAM_KEY_IS_SERVICE_BIND;
 DM_EXPORT extern const char* PARAM_KEY_BIZ;
-DM_EXPORT extern const char* PARAM_KEY_BENEFIT_BUSINESS;
-DM_EXPORT extern const char* PARAM_KEY_TARGET_SERVICE_ID;
 DM_EXPORT extern const char* TAG_TRUST_USER_INFOS;
 DM_EXPORT extern const char* TAG_TRUST_LOCAL_USER_ID;
 DM_EXPORT extern const char* TAG_TRUST_PEER_USER_ID;

@@ -128,6 +128,8 @@ public:
         std::shared_ptr<DeviceStatusCallback> tempCbk);
     static void DeviceBasicInfoReady(const DmDeviceBasicInfo &deviceBasicInfo,
         std::shared_ptr<DeviceStatusCallback> tempCbk);
+    static void DeviceTrustChanged(const DmDeviceTrustInfo &trustInfo,
+        const std::shared_ptr<DeviceStatusCallback> &callback);
     static void DeviceTrustChange(const std::string &udid, const std::string &uuid, DmAuthForm authForm,
         std::shared_ptr<DevTrustChangeCallback> tempCbk);
     static void AuthCodeInvalid(std::shared_ptr<AuthCodeInvalidCallback> tempCbk);
@@ -137,14 +139,12 @@ public:
         const DmServiceInfo &dmServiceInfo);
     static void ServiceInfoChange(const std::shared_ptr<ServiceInfoStateCallback> &callback,
         const DmServiceInfo &dmServiceInfo);
+    static void ServiceTrustChanged(const std::shared_ptr<ServiceInfoStateCallback> &callback,
+        const DmServiceInfo &dmServiceInfo, const DmServiceTrustedPeer &peer);
     static void ServiceTrustedPeerOnline(const std::shared_ptr<ServiceTrustedPeerStateCallback> &callback,
         const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
     static void ServiceTrustedPeerOffline(const std::shared_ptr<ServiceTrustedPeerStateCallback> &callback,
         const DmServiceTrustedPeer &peer);
-    static void ServiceTrustedPeerChange(const std::shared_ptr<ServiceTrustedPeerStateCallback> &callback,
-        const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
-    static void DeviceTrustChange(const std::shared_ptr<DevTrustChangeCallback> &callback,
-        const DmDeviceTrustInfo &trustInfo);
 public:
     void OnRemoteDied();
     void OnDeviceOnline(const std::string &pkgName, const DmDeviceInfo &deviceInfo);
@@ -196,7 +196,7 @@ public:
         const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
     void OnServiceTrustedPeerOffline(const std::string &pkgName, int64_t serviceId,
         const DmServiceTrustedPeer &peer);
-    void OnServiceTrustedPeerChange(const std::string &pkgName, int64_t serviceId,
+    void OnServiceTrustChange(const std::string &pkgName, int64_t serviceId,
         const AuthInfo &authInfo, const DmServiceTrustedPeer &peer);
     void GetServiceCallBack(
         std::map<DmCommonNotifyEvent, std::set<std::pair<std::string, int64_t>>> &serviceCallbackMap);

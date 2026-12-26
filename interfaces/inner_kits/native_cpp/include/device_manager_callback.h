@@ -49,6 +49,13 @@ public:
     virtual void OnDeviceOffline(const DmDeviceBasicInfo &deviceBasicInfo) = 0;
     virtual void OnDeviceChanged(const DmDeviceBasicInfo &deviceBasicInfo) = 0;
     virtual void OnDeviceReady(const DmDeviceBasicInfo &deviceBasicInfo) = 0;
+    /**
+     * @brief Trust relationship of the device changed (ACL added or removed but not cleared).
+     *        trustUserInfos carries the foreground user pair trust level with the biz list of
+     *        every user pair. Delivered on the same callback object as online/offline.
+     *        Default implementation is empty, so existing inheritors keep working.
+     */
+    virtual void OnDeviceTrustChanged(const DmDeviceTrustInfo &trustInfo) {}
 };
 
 class DiscoveryCallback {
@@ -162,15 +169,6 @@ public:
     {
     }
     virtual void OnDeviceTrustChange(const std::string &udid, const std::string &uuid, DmAuthForm authForm) = 0;
-    /**
-     * @brief Device trust state change with foreground user pair trust level and biz.
-     *        Default implementation forwards to the legacy single-value callback so that
-     *        existing inheritors keep working without code change.
-     */
-    virtual void OnDeviceTrustChange(const DmDeviceTrustInfo &trustInfo)
-    {
-        OnDeviceTrustChange(trustInfo.udid, trustInfo.uuid, trustInfo.authForm);
-    }
 };
 
 class DeviceScreenStatusCallback {
@@ -206,6 +204,13 @@ public:
     virtual void OnServiceOnline(const DmServiceInfo &serviceInfo) = 0;
     virtual void OnServiceOffline(const DmServiceInfo &serviceInfo) = 0;
     virtual void OnServiceInfoChange(const DmServiceInfo &serviceInfo) = 0;
+    /**
+     * @brief Trust relationship of the registered service changed (ACL added or removed but not
+     *        cleared). peer.trustUserInfos carries the foreground user pair trust level with the
+     *        biz list of every user pair. Delivered on the same callback object as online/offline.
+     *        Default implementation is empty, so existing inheritors keep working.
+     */
+    virtual void OnServiceTrustChanged(const DmServiceInfo &serviceInfo, const DmServiceTrustedPeer &peer) {}
 };
 
 class ServicePublishCallback {
@@ -247,12 +252,6 @@ public:
     }
     virtual void OnServiceTrustedPeerOnline(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) = 0;
     virtual void OnServiceTrustedPeerOffline(const DmServiceTrustedPeer &peer) = 0;
-    /**
-     * @brief Service trusted relationship changed (ACL added or removed but not cleared to zero).
-     *        peer.trustUserInfos carries the foreground user pair trust level and the biz
-     *        the business identifier. Default implementation is empty for ABI compatibility.
-     */
-    virtual void OnServiceTrustedPeerChange(const AuthInfo &authInfo, const DmServiceTrustedPeer &peer) {}
 };
 } // namespace DistributedHardware
 } // namespace OHOS

@@ -1014,14 +1014,14 @@ void DeviceManagerNotify::DeviceTrustChange(const std::string &udid, const std::
     tempCbk->OnDeviceTrustChange(udid, uuid, authForm);
 }
 
-void DeviceManagerNotify::DeviceTrustChange(const std::shared_ptr<DevTrustChangeCallback> &callback,
-    const DmDeviceTrustInfo &trustInfo)
+void DeviceManagerNotify::DeviceTrustChanged(const DmDeviceTrustInfo &trustInfo,
+    const std::shared_ptr<DeviceStatusCallback> &callback)
 {
     if (callback == nullptr) {
         LOGE("Callback ptr is nullptr.");
         return;
     }
-    callback->OnDeviceTrustChange(trustInfo);
+    callback->OnDeviceTrustChanged(trustInfo);
 }
 
 void DeviceManagerNotify::OnDeviceTrustChange(const std::string &pkgName, const DmDeviceTrustInfo &trustInfo)
@@ -1034,12 +1034,12 @@ void DeviceManagerNotify::OnDeviceTrustChange(const std::string &pkgName, const 
         LOGE("Invalid parameter, pkgName is empty or authForm is invalid.");
         return;
     }
-    std::shared_ptr<DevTrustChangeCallback> tempCbk;
+    std::shared_ptr<DeviceStatusCallback> tempCbk;
     {
         std::lock_guard<std::mutex> autoLock(lock_);
-        auto iter = devTrustChangeCallback_.find(pkgName);
-        if (iter == devTrustChangeCallback_.end()) {
-            LOGE("PkgName %{public}s device_trust_change callback not register.", pkgName.c_str());
+        auto iter = deviceStatusCallback_.find(pkgName);
+        if (iter == deviceStatusCallback_.end()) {
+            LOGW("PkgName %{public}s device status callback not register.", pkgName.c_str());
             return;
         }
         tempCbk = iter->second;
@@ -1049,10 +1049,10 @@ void DeviceManagerNotify::OnDeviceTrustChange(const std::string &pkgName, const 
         return;
     }
 #if !(defined(__LITEOS_M__) || defined(LITE_DEVICE))
-    ffrt::submit([=]() { DeviceTrustChange(tempCbk, trustInfo); },
+    ffrt::submit([=]() { DeviceTrustChanged(trustInfo, tempCbk); },
         ffrt::task_attr().name(DEVICE_TRUST_CHANGE));
 #else
-    std::thread trustChangeThread([=]() { DeviceTrustChange(tempCbk, trustInfo); });
+    std::thread trustChangeThread([=]() { DeviceTrustChanged(trustInfo, tempCbk); });
     trustChangeThread.detach();
 #endif
 }
@@ -2017,16 +2017,16 @@ void DeviceManagerNotify::ServiceTrustedPeerOffline(
     callback->OnServiceTrustedPeerOffline(peer);
 }
 
-void DeviceManagerNotify::OnServiceTrustedPeerChange(const std::string &pkgName, int64_t serviceId,
+void DeviceManagerNotify::OnServiceTrustChange(const std::string &pkgName, int64_t serviceId,
     const AuthInfo &authInfo, const DmServiceTrustedPeer &peer)
 {
     LOGI("start.");
-    std::shared_ptr<ServiceTrustedPeerStateCallback> callbackInfo;
+    std::shared_ptr<ServiceInfoStateCallback> callbackInfo;
     {
         std::lock_guard<std::mutex> autoLock(lock_);
         std::pair key = std::make_pair(pkgName, serviceId);
-        auto iter = svrTrustedPeerStateCallback_.find(key);
-        if (iter == svrTrustedPeerStateCallback_.end()) {
+        auto iter = serviceStateCallback_.find(key);
+        if (iter == serviceStateCallback_.end()) {
             LOGW("callback not found for key: %{public}s-%{public}s",
                 pkgName.c_str(), std::to_string(serviceId).c_str());
             return;
@@ -2034,28 +2034,29 @@ void DeviceManagerNotify::OnServiceTrustedPeerChange(const std::string &pkgName,
         callbackInfo = iter->second;
     }
     if (callbackInfo == nullptr) {
-        LOGE("registered svr trusted peer state callback is nullptr.");
+        LOGE("registered service state callback is nullptr.");
         return;
     }
+    DmServiceInfo serviceInfo;
+    serviceInfo.serviceId = serviceId;
 #if !(defined(__LITEOS_M__) || defined(LITE_DEVICE))
-    ffrt::submit([=]() { ServiceTrustedPeerChange(callbackInfo, authInfo, peer); },
-        ffrt::task_attr().name("DM_SvrPeerChange"));
+    ffrt::submit([=]() { ServiceTrustChanged(callbackInfo, serviceInfo, peer); },
+        ffrt::task_attr().name("DM_ServiceTrustChange"));
 #else
-    std::thread changeThread([=]() { ServiceTrustedPeerChange(callbackInfo, authInfo, peer); });
+    std::thread changeThread([=]() { ServiceTrustChanged(callbackInfo, serviceInfo, peer); });
     changeThread.detach();
 #endif
 }
 
-void DeviceManagerNotify::ServiceTrustedPeerChange(
-    const std::shared_ptr<ServiceTrustedPeerStateCallback> &callback,
-    const AuthInfo &authInfo, const DmServiceTrustedPeer &peer)
+void DeviceManagerNotify::ServiceTrustChanged(const std::shared_ptr<ServiceInfoStateCallback> &callback,
+    const DmServiceInfo &dmServiceInfo, const DmServiceTrustedPeer &peer)
 {
     LOGI("start.");
     if (callback == nullptr) {
-        LOGE("error, ServiceTrustedPeerChange not register.");
+        LOGE("error, ServiceTrustChanged not register.");
         return;
     }
-    callback->OnServiceTrustedPeerChange(authInfo, peer);
+    callback->OnServiceTrustChanged(dmServiceInfo, peer);
 }
 } // namespace DistributedHardware
 } // namespace OHOS

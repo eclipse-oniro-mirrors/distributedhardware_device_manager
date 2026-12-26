@@ -837,8 +837,7 @@ int32_t DmAuthMessageProcessor::PutAccessControlList(std::shared_ptr<DmAuthConte
     profile.SetDeviceIdHash(access.deviceIdHash);
     profile.SetBindType(static_cast<uint32_t>(access.lnnBindType));
     profile.SetBiz(context->biz);
-    profile.SetBenefitBusiness(context->benefitBusiness);
-    profile.SetTargetServiceId(context->targetServiceId);
+    profile.SetServiceId(std::to_string(access.serviceId));
     profile.SetAccessee(accessee);
     profile.SetAccesser(accesser);
     if (context->isServiceBind) {
@@ -919,6 +918,9 @@ int32_t DmAuthMessageProcessor::PutServiceAccessControlList(std::shared_ptr<DmAu
             app.proxyAccesser.bindLevel : app.proxyAccessee.bindLevel));
         profile.SetBindType(static_cast<uint32_t>(context->direction == DM_AUTH_SOURCE ?
             context->accesser.transmitBindType : context->accessee.transmitBindType));
+        // Each proxied service element is bound to its own peer service, so the ACL row
+        // carries that service id rather than the one of the main access.
+        profile.SetServiceId(std::to_string(app.proxyAccessee.serviceId));
         SetSubjectAccessExtraData(context, app, hasAcl, matchProfile);
         if (hasAcl) {
             LOGE("has acl.");
@@ -1473,12 +1475,6 @@ int32_t DmAuthMessageProcessor::CreateNegotiateMessage(std::shared_ptr<DmAuthCon
     jsonObject[TAG_NCM_BIND_TARGET] = context->ncmBindTarget;
     if (!context->biz.empty()) {
         jsonObject[PARAM_KEY_BIZ] = context->biz;
-    }
-    if (!context->benefitBusiness.empty()) {
-        jsonObject[PARAM_KEY_BENEFIT_BUSINESS] = context->benefitBusiness;
-    }
-    if (!context->targetServiceId.empty()) {
-        jsonObject[PARAM_KEY_TARGET_SERVICE_ID] = context->targetServiceId;
     }
     if (context->isServiceBind) {
         CreateServiceNegotiateMessage(context, jsonObject);
@@ -2173,12 +2169,6 @@ void DmAuthMessageProcessor::ParseServiceNego(const JsonObject &jsonObject,
     }
     if (IsString(jsonObject, PARAM_KEY_BIZ)) {
         context->biz = jsonObject[PARAM_KEY_BIZ].Get<std::string>();
-    }
-    if (IsString(jsonObject, PARAM_KEY_BENEFIT_BUSINESS)) {
-        context->benefitBusiness = jsonObject[PARAM_KEY_BENEFIT_BUSINESS].Get<std::string>();
-    }
-    if (IsString(jsonObject, PARAM_KEY_TARGET_SERVICE_ID)) {
-        context->targetServiceId = jsonObject[PARAM_KEY_TARGET_SERVICE_ID].Get<std::string>();
     }
     if (!context->isServiceBind) {
         return;
@@ -3069,7 +3059,6 @@ int32_t DmAuthMessageProcessor::ACLToStr(DistributedDeviceProfile::AccessControl
     dmAcl.accesserId = acl.GetAccesserId();
     dmAcl.accesseeId = acl.GetAccesseeId();
     dmAcl.deviceId = acl.GetTrustDeviceId();
-    dmAcl.sessionKey = acl.GetSessionKey();
     dmAcl.bindType = static_cast<int32_t>(acl.GetBindType());
     dmAcl.authType = acl.GetAuthenticationType();
     dmAcl.deviceType = acl.GetDeviceIdType();

@@ -708,12 +708,6 @@ void AuthManager::GetAuthParam(const std::string &pkgName, int32_t authType,
     if (IsString(jsonObject, PARAM_KEY_BIZ)) {
         context_->biz = jsonObject[PARAM_KEY_BIZ].Get<std::string>();
     }
-    if (IsString(jsonObject, PARAM_KEY_BENEFIT_BUSINESS)) {
-        context_->benefitBusiness = jsonObject[PARAM_KEY_BENEFIT_BUSINESS].Get<std::string>();
-    }
-    if (IsString(jsonObject, PARAM_KEY_TARGET_SERVICE_ID)) {
-        context_->targetServiceId = jsonObject[PARAM_KEY_TARGET_SERVICE_ID].Get<std::string>();
-    }
     if (context_->isServiceBind && context_->subjectProxyOnes.empty()) {
         if (CheckDisplayIdAndServiceCode(jsonObject)) {
             context_->accessee.serviceId = 0;
