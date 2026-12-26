@@ -79,11 +79,11 @@ void HiChainAuthConnector::DestroyCredInfo(const CredManager *credManager, char 
 
 HiChainAuthConnector::HiChainAuthConnector()
 {
-    deviceAuthCallback_ = {.onTransmit = HiChainAuthConnector::onTransmit,
-                           .onSessionKeyReturned = HiChainAuthConnector::onSessionKeyReturned,
-                           .onFinish = HiChainAuthConnector::onFinish,
-                           .onError = HiChainAuthConnector::onError,
-                           .onRequest = HiChainAuthConnector::onRequest};
+    deviceAuthCallback_ = {.onTransmit = HiChainAuthConnector::OnTransmit,
+                           .onSessionKeyReturned = HiChainAuthConnector::OnSessionKeyReturned,
+                           .onFinish = HiChainAuthConnector::OnFinish,
+                           .onError = HiChainAuthConnector::OnError,
+                           .onRequest = HiChainAuthConnector::OnRequest};
     LOGI("hichain GetGaInstance success.");
 }
 
@@ -381,7 +381,7 @@ int32_t HiChainAuthConnector::AuthCredentialPinCode(int32_t osAccountId, int64_t
     return InvokeAuthCredentialChecked(osAccountId, authReqId, authParams);
 }
 
-bool HiChainAuthConnector::onTransmit(int64_t requestId, const uint8_t *data, uint32_t dataLen)
+bool HiChainAuthConnector::OnTransmit(int64_t requestId, const uint8_t *data, uint32_t dataLen)
 {
     LOGI("AuthDevice onTransmit, requestId %{public}" PRId64, requestId);
     if (!IsHichainDataLenValid(dataLen)) {
@@ -395,7 +395,7 @@ bool HiChainAuthConnector::onTransmit(int64_t requestId, const uint8_t *data, ui
     return callback->AuthDeviceTransmit(requestId, data, dataLen);
 }
 
-char *HiChainAuthConnector::onRequest(int64_t requestId, int operationCode, const char *reqParams)
+char *HiChainAuthConnector::OnRequest(int64_t requestId, int operationCode, const char *reqParams)
 {
     LOGI("start.");
     std::shared_ptr<IDmDeviceAuthCallback> callback;
@@ -405,7 +405,7 @@ char *HiChainAuthConnector::onRequest(int64_t requestId, int operationCode, cons
     return callback->AuthDeviceRequest(requestId, operationCode, reqParams);
 }
 
-void HiChainAuthConnector::onFinish(int64_t requestId, int operationCode, const char *returnData)
+void HiChainAuthConnector::OnFinish(int64_t requestId, int operationCode, const char *returnData)
 {
     LOGI("reqId:%{public}" PRId64 ", operation:%{public}d.",
         requestId, operationCode);
@@ -417,7 +417,7 @@ void HiChainAuthConnector::onFinish(int64_t requestId, int operationCode, const 
     callback->AuthDeviceFinish(requestId);
 }
 
-void HiChainAuthConnector::onError(int64_t requestId, int operationCode, int errorCode, const char *errorReturn)
+void HiChainAuthConnector::OnError(int64_t requestId, int operationCode, int errorCode, const char *errorReturn)
 {
     LOGI("reqId:%{public}" PRId64 ", operation:%{public}d, errorCode:%{public}d.",
         requestId, operationCode, errorCode);
@@ -434,7 +434,7 @@ void HiChainAuthConnector::onError(int64_t requestId, int operationCode, int err
     callback->AuthDeviceError(requestId, dmErrorCode);
 }
 
-void HiChainAuthConnector::onSessionKeyReturned(int64_t requestId, const uint8_t *sessionKey,
+void HiChainAuthConnector::OnSessionKeyReturned(int64_t requestId, const uint8_t *sessionKey,
     uint32_t sessionKeyLen)
 {
     LOGI("start.");

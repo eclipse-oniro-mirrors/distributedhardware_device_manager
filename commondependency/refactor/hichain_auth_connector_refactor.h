@@ -44,11 +44,11 @@ enum {
 
 class HiChainAuthConnector {
 public:
-    static bool onTransmit(int64_t requestId, const uint8_t *data, uint32_t dataLen);
-    static void onFinish(int64_t requestId, int operationCode, const char *returnData);
-    static void onError(int64_t requestId, int operationCode, int errorCode, const char *errorReturn);
-    static char *onRequest(int64_t requestId, int operationCode, const char *reqParams);
-    static void onSessionKeyReturned(int64_t requestId, const uint8_t *sessionKey, uint32_t sessionKeyLen);
+    static bool OnTransmit(int64_t requestId, const uint8_t *data, uint32_t dataLen);
+    static void OnFinish(int64_t requestId, int operationCode, const char *returnData);
+    static void OnError(int64_t requestId, int operationCode, int errorCode, const char *errorReturn);
+    static char *OnRequest(int64_t requestId, int operationCode, const char *reqParams);
+    static void OnSessionKeyReturned(int64_t requestId, const uint8_t *sessionKey, uint32_t sessionKeyLen);
 
 public:
     HiChainAuthConnector();
