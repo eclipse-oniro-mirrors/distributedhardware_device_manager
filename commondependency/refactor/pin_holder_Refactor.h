@@ -43,7 +43,7 @@ typedef enum DestroyState {
 class PinHolder final : public IPinholderSessionCallback,
                         public std::enable_shared_from_this<PinHolder> {
 public:
-    PinHolder(std::shared_ptr<IDeviceManagerServiceListener> listener);
+    explicit PinHolder(std::shared_ptr<IDeviceManagerServiceListener> listener);
     ~PinHolder();
     int32_t RegisterPinHolderCallback(const std::string &pkgName);
     int32_t CreatePinHolder(const std::string &pkgName, const PeerTargetId &targetId,
