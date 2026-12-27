@@ -173,7 +173,7 @@ bool IsNumberString(const std::string &inputString)
         return false;
     }
     for (size_t i = 0; i < inputString.length(); i++) {
-        int num = (int)inputString[i];
+        int num = static_cast<int>(inputString[i]);
         if (num >= MIN_ASCII_NUM && num <= MAX_ASCII_NUM) {
             continue;
         } else {
