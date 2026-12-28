@@ -175,8 +175,10 @@ int32_t AuthSinkNegotiateStateMachine::RespQueryAcceseeIds(std::shared_ptr<DmAut
             if (serviceRet != DM_OK) {
                 return serviceRet;
             }
-        } else if (context->subjectProxyOnes.empty()) {
-            LOGE("service id invalid.");
+        } else if (context->subjectServiceOnes.empty()) {
+            // A service bind must carry at least one service id: the main one, a displayId +
+            // serviceCode pair, or a proxied service target list.
+            LOGE("service bind without any service id.");
             return ERR_DM_INPUT_PARA_INVALID;
         }
         if (context->subjectProxyOnes.empty()) {

@@ -709,20 +709,12 @@ void AuthManager::GetAuthParam(const std::string &pkgName, int32_t authType,
         context_->biz = jsonObject[PARAM_KEY_BIZ].Get<std::string>();
     }
     // deviceId is always the peer device id and is never a service id. The service id comes from
-    // its own field (PeerTargetId.serviceId) or from the proxied service target list; when a
-    // service bind provides none of them, it is handled as a device bind.
+    // its own field (PeerTargetId.serviceId) or from the proxied service target list. A service
+    // bind always carries at least one of them; that is validated before this point.
     if (context_->isServiceBind) {
         int64_t serviceId = context_->peerTargetId.serviceId;
-        if (serviceId <= 0) {
-            serviceId = 0;
-        }
-        context_->accessee.serviceId = serviceId;
-        context_->accesser.serviceId = serviceId;
-        if (serviceId == 0 && !CheckDisplayIdAndServiceCode(jsonObject) &&
-            context_->subjectServiceOnes.empty()) {
-            LOGI("service bind without service id, handle as device bind.");
-            context_->isServiceBind = false;
-        }
+        context_->accessee.serviceId = serviceId > 0 ? serviceId : 0;
+        context_->accesser.serviceId = context_->accessee.serviceId;
     }
 #ifdef CAR_DEVICE_ENABLE
     DMAccountInfo dmAccountInfo = MultipleUserConnector::GetDMAccountInfoByUserId(context_->accesser.userId);
@@ -771,7 +763,7 @@ int32_t AuthManager::AuthenticateDevice(const std::string &pkgName, int32_t auth
     ParseServiceInfo(extra);
     int32_t ret = DM_OK;
     if (context_->isServiceBind) {
-        ret = CheckSrcNegotiateSrvParam(pkgName, targetId_.serviceId, bindParam_);
+        ret = CheckSrcNegotiateSrvParam(pkgName, context_->peerTargetId.serviceId, bindParam_);
         if (ret != DM_OK) {
             return ERR_DM_INPUT_PARA_INVALID;
         }

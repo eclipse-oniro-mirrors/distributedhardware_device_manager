@@ -3568,8 +3568,15 @@ int32_t DeviceManagerServiceImpl::BindServiceTarget(const std::string &pkgName, 
         LOGE("pkgName is empty.");
         return ERR_DM_INPUT_PARA_INVALID;
     }
+    // Service binding is only reached through this entry. It requires at least one service id:
+    // the one on the target, a proxied service target list, or a displayId + serviceCode pair.
+    if (targetId.serviceId <= 0 && bindParam.find(PARAM_KEY_SUBJECT_SERVICE_ONES) == bindParam.end() &&
+        !CheckDisplayIdAndServiceCode(bindParam)) {
+        LOGE("service bind without any service id.");
+        return ERR_DM_INPUT_PARA_INVALID;
+    }
     std::map<std::string, std::string> bindParamTmp = bindParam;
-    bindParamTmp[PARAM_KEY_IS_SERVICE_BIND] = "true";
+    bindParamTmp[PARAM_KEY_IS_SERVICE_BIND] = DM_VAL_TRUE;
     return BindTarget(pkgName, targetId, bindParamTmp);
 }
 
