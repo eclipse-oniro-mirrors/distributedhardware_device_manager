@@ -777,9 +777,10 @@ std::unordered_map<std::string, DmAuthForm> DeviceProfileConnector::GetAuthFormM
     std::unordered_map<std::string, DmAuthForm> deviceIdMap;
     for (auto &item : profilesFilter) {
         std::string trustDeviceId = item.GetTrustDeviceId();
-        LOGI("trustDeviceId: %{public}s, status: %{public}d, acerUserId: %{public}d, aceeUserId: %{public}d",
-            GetAnonyString(trustDeviceId).c_str(), item.GetStatus(), item.GetAccesser().GetAccesserUserId(),
-            item.GetAccessee().GetAccesseeUserId());
+        LOGI("trustDeviceId: %{public}s, status: %{public}d, acerUserId: %{public}s, aceeUserId: %{public}s",
+            GetAnonyString(trustDeviceId).c_str(), item.GetStatus(),
+            GetAnonyString(std::to_string(item.GetAccesser().GetAccesserUserId())).c_str(),
+            GetAnonyString(std::to_string(item.GetAccessee().GetAccesseeUserId())).c_str());
         if (trustDeviceId == deviceId || item.GetStatus() != ACTIVE) {
             continue;
         }
@@ -5036,9 +5037,10 @@ std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> DeviceProfileConnec
     std::unordered_map<PeerDevInfo, DmAuthForm, PeerDevInfoHash> deviceIdMap;
     for (auto &item : profilesFilter) {
         std::string trustDeviceId = item.GetTrustDeviceId();
-        LOGI("trustDeviceId: %{public}s, status: %{public}d, acerUserId: %{public}d, aceeUserId: %{public}d",
-            GetAnonyString(trustDeviceId).c_str(), item.GetStatus(), item.GetAccesser().GetAccesserUserId(),
-            item.GetAccessee().GetAccesseeUserId());
+        LOGI("trustDeviceId: %{public}s, status: %{public}d, acerUserId: %{public}s, aceeUserId: %{public}s",
+            GetAnonyString(trustDeviceId).c_str(), item.GetStatus(),
+            GetAnonyString(std::to_string(item.GetAccesser().GetAccesserUserId())).c_str(),
+            GetAnonyString(std::to_string(item.GetAccessee().GetAccesseeUserId())).c_str());
         if (trustDeviceId == deviceId || item.GetStatus() != ACTIVE) {
             continue;
         }
@@ -5351,7 +5353,8 @@ int32_t DeviceProfileConnector::GetUserPairTrustInfos(const std::string &localDe
     const std::string &peerDeviceId, int32_t peerUserId,
     std::unordered_map<std::string, std::vector<DmTrustUserInfo>> &trustUserInfos)
 {
-    LOGI("localUserId: %{public}d, peerUserId: %{public}d", localUserId, peerUserId);
+    LOGI("localUserId: %{public}s, peerUserId: %{public}s",
+        GetAnonyString(std::to_string(localUserId)).c_str(), GetAnonyString(std::to_string(peerUserId)).c_str());
     trustUserInfos.clear();
     std::vector<AccessControlProfile> profiles = GetAllAclIncludeLnnAcl();
     // key: peerDeviceId + peerUserId; value: highest bind type priority of this user pair
