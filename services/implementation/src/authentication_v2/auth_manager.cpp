@@ -708,18 +708,20 @@ void AuthManager::GetAuthParam(const std::string &pkgName, int32_t authType,
     if (IsString(jsonObject, PARAM_KEY_BIZ)) {
         context_->biz = jsonObject[PARAM_KEY_BIZ].Get<std::string>();
     }
-    if (context_->isServiceBind && context_->subjectProxyOnes.empty()) {
-        if (CheckDisplayIdAndServiceCode(jsonObject)) {
-            context_->accessee.serviceId = 0;
-            context_->accesser.serviceId = 0;
-        } else {
-            if (IsNumberString(deviceId)) {
-                context_->accessee.serviceId = std::atoll(deviceId.c_str()); // service bind device id is service id
-                context_->accesser.serviceId = context_->accessee.serviceId;
-            } else {
-                LOGE("GetAuthParam failed");
-                return;
-            }
+    // deviceId is always the peer device id and is never a service id. The service id comes from
+    // its own field (PeerTargetId.serviceId) or from the proxied service target list; when a
+    // service bind provides none of them, it is handled as a device bind.
+    if (context_->isServiceBind) {
+        int64_t serviceId = context_->peerTargetId.serviceId;
+        if (serviceId <= 0) {
+            serviceId = 0;
+        }
+        context_->accessee.serviceId = serviceId;
+        context_->accesser.serviceId = serviceId;
+        if (serviceId == 0 && !CheckDisplayIdAndServiceCode(jsonObject) &&
+            context_->subjectServiceOnes.empty()) {
+            LOGI("service bind without service id, handle as device bind.");
+            context_->isServiceBind = false;
         }
     }
 #ifdef CAR_DEVICE_ENABLE
@@ -873,7 +875,9 @@ int32_t AuthManager::BindTarget(const std::string &pkgName, const PeerTargetId &
         return ERR_DM_INPUT_PARA_INVALID;
     }
     CHECK_NULL_RETURN(context_, ERR_DM_POINT_NULL);
-    context_->peerTargetId = targetId_;
+    // The peer target of this bind is kept on the context so that GetAuthParam can take the
+    // service id from its own field instead of deriving it from the device id.
+    context_->peerTargetId = targetId;
     {
         std::lock_guard<ffrt::mutex> lock(bindParamMutex_);
         bindParam_ = bindParam;
