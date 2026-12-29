@@ -424,7 +424,12 @@ void DeviceManagerServiceListener::OnAuthResult(const ProcessInfo &processInfo, 
     }
     pReq->SetDeviceId(deviceId);
     std::string deviceIdTemp = "";
-    if (ConvertUdidHashToAnoyDeviceId(processInfo.pkgName, deviceId, deviceIdTemp, processInfo.userId) == DM_OK) {
+    DmKVValue callerDeviceIdValue;
+    const bool isCallerAnonymousDeviceId =
+        KVAdapterManager::GetInstance().Get(deviceId, callerDeviceIdValue) == DM_OK &&
+        callerDeviceIdValue.anoyDeviceId == deviceId;
+    if (!isCallerAnonymousDeviceId &&
+        ConvertUdidHashToAnoyDeviceId(processInfo.pkgName, deviceId, deviceIdTemp, processInfo.userId) == DM_OK) {
         pReq->SetDeviceId(deviceIdTemp);
     }
     pReq->SetPkgName(processInfo.pkgName);

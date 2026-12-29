@@ -18,6 +18,13 @@
 namespace OHOS {
 namespace DistributedHardware {
 
+std::string DmAuthContext::GetCallbackDeviceId(int32_t reason) const
+{
+    const bool isSuccess = reason == DM_OK || reason == DM_ALREADY_AUTHED ||
+        reason == DM_BIND_TRUST_TARGET || reason == ERR_DM_SKIP_AUTHENTICATE;
+    return !isSuccess && !notifyDeviceId.empty() ? notifyDeviceId : peerTargetId.deviceId;
+}
+
 std::string DmAuthContext::GetDeviceId(DmAuthSide side)
 {
     const DmAccess &localAccess = (direction == DM_AUTH_SOURCE) ? accesser : accessee;

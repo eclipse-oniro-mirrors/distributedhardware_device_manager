@@ -1143,6 +1143,7 @@ int32_t DeviceManagerService::BindDevice(const std::string &pkgName, int32_t aut
     }
     bindParamMap.insert(std::pair<std::string, std::string>(PARAM_KEY_AUTH_TYPE, std::to_string(authType)));
     bindParamMap.insert(std::pair<std::string, std::string>(PARAM_KEY_BIND_EXTRA_DATA, bindParamStr));
+    bindParamMap.insert(std::pair<std::string, std::string>(DM_BIND_CALLER_DEVICE_ID, deviceId));
     return dmServiceImpl_->BindTarget(pkgName, targetId, bindParamMap);
 }
 
@@ -2309,6 +2310,8 @@ int32_t DeviceManagerService::BindTarget(const std::string &pkgName, const PeerT
         LOGE("Invalid parameter, pkgName is empty.");
         return ERR_DM_INPUT_PARA_INVALID;
     }
+    std::map<std::string, std::string> bindParamForTarget(bindParam);
+    bindParamForTarget.erase(DM_BIND_CALLER_DEVICE_ID);
     if (bindParam.find(PARAM_KEY_META_TYPE) == bindParam.end()) {
         if (!IsDMServiceImplReady()) {
             LOGE("DMServiceImpl instance not init or init failed.");
@@ -2316,11 +2319,10 @@ int32_t DeviceManagerService::BindTarget(const std::string &pkgName, const PeerT
         }
         LOGI("stardard begin.");
         if (targetId.wifiIp.empty() || targetId.wifiIp.length() > IP_STR_MAX_LEN) {
-            return dmServiceImpl_->BindTarget(pkgName, targetId, bindParam);
+            return dmServiceImpl_->BindTarget(pkgName, targetId, bindParamForTarget);
         }
         ConnectionAddrType ipAddrType;
-        std::map<std::string, std::string> &noConstBindParam =
-            const_cast<std::map<std::string, std::string> &>(bindParam);
+        std::map<std::string, std::string> &noConstBindParam = bindParamForTarget;
         if (SoftbusListener::GetIPAddrTypeFromCache(targetId.deviceId, targetId.wifiIp, ipAddrType) == DM_OK) {
             noConstBindParam.insert(std::pair<std::string, std::string>(PARAM_KEY_CONN_ADDR_TYPE,
                 std::to_string(ipAddrType)));
@@ -2338,7 +2340,7 @@ int32_t DeviceManagerService::BindTarget(const std::string &pkgName, const PeerT
         return ERR_DM_UNSUPPORTED_METHOD;
     }
     LOGI("unstardard begin.");
-    return dmServiceImplExtResident_->BindTargetExt(pkgName, targetId, bindParam);
+    return dmServiceImplExtResident_->BindTargetExt(pkgName, targetId, bindParamForTarget);
 }
 
 int32_t DeviceManagerService::UnbindTarget(const std::string &pkgName, const PeerTargetId &targetId,

@@ -328,7 +328,7 @@ private:
     int32_t InitOldProtocolAuthMgr(uint64_t tokenId, const std::string &pkgName, int sessionId);
     bool ParseConnectAddrAndSetProcessInfo(PeerTargetId &targetIdTmp,
         const std::map<std::string, std::string> &bindParam, ProcessInfo &processInfo,
-        const std::string &pkgName, uint64_t tokenId);
+        const std::string &pkgName, uint64_t tokenId, const std::string &notifyDeviceId);
     void OnAuthResultAndOnBindResult(const ProcessInfo &processInfo, const PeerTargetId &targetId,
         const std::string &deviceId, int32_t reason, uint64_t tokenId);
     void GetBundleName(const DMAclQuadInfo &info, std::set<std::string> &pkgNameSet, bool &notifyOffline);

@@ -308,6 +308,7 @@ struct DmAuthContext {
     std::string transmitData;                   // Data returned from onTransmit function
     std::string importPkgName = "";
     std::string importAuthCode = "";
+    std::string notifyDeviceId = "";
     std::map<int32_t, std::shared_ptr<IAuthentication>> authenticationMap;
     PeerTargetId peerTargetId;
     bool pinNegotiateStarted{false};
@@ -333,6 +334,7 @@ struct DmAuthContext {
     void SetPublicKey(DmAuthSide side, DmAuthScope authorizedScope, const std::string &publicKey);
     std::string GetAccountId(DmAuthSide side);
     std::string GetAclBundleName(const DmAuthDirection &direction, DmProxyAuthContext &proxyAuthContext);
+    std::string GetCallbackDeviceId(int32_t reason) const;
 };
 }  // namespace DistributedHardware
 }  // namespace OHOS
