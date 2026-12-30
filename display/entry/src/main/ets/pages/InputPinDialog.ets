@@ -95,34 +95,41 @@ struct InputCustomDialog {
     }
   }
 
+  private updateWindowSizeByDisplay(): void {
+    try {
+      const defaultDisplay = display.getDefaultDisplaySync();
+      this.mWindowWidthVp = px2vp(defaultDisplay.width);
+      this.mWindowHeightVp = px2vp(defaultDisplay.height);
+    } catch (err) {
+      console.error(TAG + 'getDefaultDisplaySync failed:' + JSON.stringify(err));
+      this.mWindowWidthVp = 0;
+      this.mWindowHeightVp = 0;
+    }
+    this.recalcCardHeight();
+  }
+
   private setupWindowListener(): void {
     try {
       const session = AppStorage.get<UIExtensionContentSession>('inputSession');
       if (!session) {
         console.error(TAG + 'setupWindowListener: inputSession null, fallback to display size');
-        this.mWindowWidthVp = px2vp(display.getDefaultDisplaySync().width);
-        this.mWindowHeightVp = px2vp(display.getDefaultDisplaySync().height);
-        this.recalcCardHeight();
+        this.updateWindowSizeByDisplay();
         return;
       }
       const hostWin = session.getUIExtensionHostWindowProxy();
       this.mHostWindow = hostWin;
-      this.mWindowWidthVp = px2vp(display.getDefaultDisplaySync().width);
-      this.mWindowHeightVp = px2vp(display.getDefaultDisplaySync().height);
+      this.updateWindowSizeByDisplay();
       try {
         const kb = hostWin.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD);
         this.mKeyboardHeightVp = px2vp(kb.bottomRect.height);
       } catch (e) {
         console.error(TAG + 'getWindowAvoidArea failed:', JSON.stringify(e));
       }
-      this.recalcCardHeight();
       hostWin.on('windowSizeChange', this.mSizeChangeCallback);
       hostWin.on('avoidAreaChange', this.mAvoidAreaCallback);
     } catch (err) {
       console.error(TAG + 'setupWindowListener exception:' + JSON.stringify(err));
-      this.mWindowWidthVp = px2vp(display.getDefaultDisplaySync().width);
-      this.mWindowHeightVp = px2vp(display.getDefaultDisplaySync().height);
-      this.recalcCardHeight();
+      this.updateWindowSizeByDisplay();
     }
   }
 
