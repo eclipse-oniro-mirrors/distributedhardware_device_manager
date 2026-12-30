@@ -133,6 +133,7 @@ constexpr const char* PARAM_KEY_CUSTOM_DATA = "CUSTOM_DATA";
 constexpr const char* PARAM_KEY_SYMBOL_NAME = "SYMBOL_NAME";
 constexpr const char* PARAM_KEY_DEVICE_SOURCE = "DEVICE_SOURCE";
 constexpr const char* DM_3RD_DEVICE_SOURCE = "3RD";
+constexpr const char* DM_BIND_CALLER_DEVICE_ID = "dmBindCallerDeviceId";
 DM_EXPORT extern const char* PARAM_KEY_CONN_ADDR_TYPE;
 DM_EXPORT extern const char* PARAM_KEY_PUBLISH_ID;
 DM_EXPORT extern const char* PARAM_KEY_SUBSCRIBE_ID;

@@ -1959,7 +1959,7 @@ void DeviceManagerServiceImpl::SaveTokenIdAndSessionId(uint64_t &tokenId,
 
 bool DeviceManagerServiceImpl::ParseConnectAddrAndSetProcessInfo(PeerTargetId &targetId,
     const std::map<std::string, std::string> &bindParam, ProcessInfo &processInfo,
-    const std::string &pkgName, uint64_t tokenId)
+    const std::string &pkgName, uint64_t tokenId, const std::string &notifyDeviceId)
 {
     processInfo.pkgName = pkgName;
     if (bindParam.count(BIND_CALLER_USERID) != 0) {
@@ -1971,7 +1971,8 @@ bool DeviceManagerServiceImpl::ParseConnectAddrAndSetProcessInfo(PeerTargetId &t
     } else {
         if (targetId.deviceId.empty()) {
             LOGE("ParseConnectAddr failed.");
-            OnAuthResultAndOnBindResult(processInfo, targetId, "", ERR_DM_INPUT_PARA_INVALID, tokenId);
+            OnAuthResultAndOnBindResult(processInfo, targetId, notifyDeviceId,
+                ERR_DM_INPUT_PARA_INVALID, tokenId);
             return false;
         }
     }
@@ -1997,15 +1998,23 @@ void DeviceManagerServiceImpl::BindTargetImpl(uint64_t tokenId, const std::strin
     const PeerTargetId &targetId, const std::map<std::string, std::string> &bindParam)
 {
     PeerTargetId targetIdTmp = const_cast<PeerTargetId&>(targetId);
+    std::string notifyDeviceId;
+    auto notifyDeviceIdIter = bindParam.find(DM_BIND_CALLER_DEVICE_ID);
+    if (notifyDeviceIdIter != bindParam.end()) {
+        notifyDeviceId = notifyDeviceIdIter->second;
+    }
     ProcessInfo processInfo;
-    if (!ParseConnectAddrAndSetProcessInfo(targetIdTmp, bindParam, processInfo, pkgName, tokenId)) {
+    if (!ParseConnectAddrAndSetProcessInfo(targetIdTmp, bindParam, processInfo, pkgName, tokenId, notifyDeviceId)) {
         return;
+    }
+    if (notifyDeviceId.empty()) {
+        notifyDeviceId = targetIdTmp.deviceId;
     }
     // Created only at the source end. The same target device will not be created repeatedly with the new protocol.
     std::shared_ptr<Session> curSession = GetOrCreateSession(targetIdTmp.deviceId, bindParam, tokenId);
     if (curSession == nullptr) {
         LOGE("create session failed. Target deviceId: %{public}s.", GetAnonyString(targetIdTmp.deviceId).c_str());
-        OnAuthResultAndOnBindResult(processInfo, targetId, targetIdTmp.deviceId, ERR_DM_TIME_OUT, tokenId);
+        OnAuthResultAndOnBindResult(processInfo, targetId, notifyDeviceId, ERR_DM_TIME_OUT, tokenId);
         return;
     }
 
@@ -2017,7 +2026,7 @@ void DeviceManagerServiceImpl::BindTargetImpl(uint64_t tokenId, const std::strin
         if (curSession->logicalSessionSet_.find(logicalSessionId) != curSession->logicalSessionSet_.end()) {
             LOGE("Failed to create the logical session.");
             CleanSessionMap(sessionId, 0);
-            OnAuthResultAndOnBindResult(processInfo, targetId, targetIdTmp.deviceId,
+            OnAuthResultAndOnBindResult(processInfo, targetId, notifyDeviceId,
                 ERR_DM_INPUT_PARA_INVALID, tokenId);
             return;
         }
@@ -2028,7 +2037,7 @@ void DeviceManagerServiceImpl::BindTargetImpl(uint64_t tokenId, const std::strin
     if (ret != DM_OK) {
         LOGE("InitAndRegisterAuthMgr failed, ret %{public}d.", ret);
         CleanSessionMap(sessionId, 0);
-        OnAuthResultAndOnBindResult(processInfo, targetId, targetIdTmp.deviceId, ret, tokenId);
+        OnAuthResultAndOnBindResult(processInfo, targetId, notifyDeviceId, ret, tokenId);
         return;
     }
     curSession->logicalSessionSet_.insert(logicalSessionId);
@@ -2037,14 +2046,14 @@ void DeviceManagerServiceImpl::BindTargetImpl(uint64_t tokenId, const std::strin
     auto authMgr = GetAuthMgrByTokenId(tokenId);
     if (authMgr == nullptr) {
         CleanAuthMgrByLogicalSessionId(logicalSessionId, 0);
-        OnAuthResultAndOnBindResult(processInfo, targetId, targetIdTmp.deviceId, ERR_DM_POINT_NULL, tokenId);
+        OnAuthResultAndOnBindResult(processInfo, targetId, notifyDeviceId, ERR_DM_POINT_NULL, tokenId);
         return;
     }
     authMgr->SetBindTargetParams(targetId);
     if ((ret = authMgr->BindTarget(pkgName, targetIdTmp, bindParam, sessionId, logicalSessionId)) != DM_OK) {
         LOGE("authMgr BindTarget failed, ret %{public}d.", ret);
         CleanAuthMgrByLogicalSessionId(logicalSessionId, 0);
-        OnAuthResultAndOnBindResult(processInfo, targetId, targetIdTmp.deviceId, ret, tokenId);
+        OnAuthResultAndOnBindResult(processInfo, targetId, notifyDeviceId, ret, tokenId);
     }
     LOGI("end, tokenId %{public}s.", GetAnonyInt32(tokenId).c_str());
     return;

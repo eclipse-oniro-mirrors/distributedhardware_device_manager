@@ -548,6 +548,7 @@ public:
     void AuthDeviceFinish(int64_t requestId);
     void AuthDeviceError(int64_t requestId, int32_t errorCode);
     int32_t GetOutputState(int32_t state);
+    std::string GetCallbackDeviceId(int32_t reason) const;
     void GetRemoteDeviceId(std::string &deviceId);
     void AuthDeviceSessionKey(int64_t requestId, const uint8_t *sessionKey, uint32_t sessionKeyLen);
     char *AuthDeviceRequest(int64_t requestId, int operationCode, const char *reqParams);
@@ -637,6 +638,7 @@ private:
     bool isNeedProcCachedSrcReqMsg_ = false;
     std::string srcReqMsg_ = "";
     std::string bundleName_ = "";
+    std::string notifyDeviceId_ = "";
     int32_t authenticationType_ = USER_OPERATION_TYPE_ALLOW_AUTH;
     bool isWaitingJoinLnnCallback_ = false;
     DistributedDeviceProfile::LocalServiceInfo serviceInfoProfile_;

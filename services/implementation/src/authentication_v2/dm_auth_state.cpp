@@ -154,7 +154,8 @@ void DmAuthState::SourceFinish(std::shared_ptr<DmAuthContext> context)
     if (DmAuthState::IsImportAuthCodeCompatibility(context->authType)) {
         HandlePinResultAndCallback(context, context->accesser.pkgName);
     }
-    context->listener->OnAuthResult(context->processInfo, context->peerTargetId.deviceId, context->accessee.tokenIdHash,
+    context->listener->OnAuthResult(context->processInfo, context->GetCallbackDeviceId(context->reason),
+        context->accessee.tokenIdHash,
         GetOutputState(context->state), context->reason);
     context->listener->OnBindResult(context->processInfo, context->peerTargetId,
         GetOutputReplay(context->accesser.bundleName, context->reason),

@@ -917,6 +917,8 @@ int32_t AuthManager::BindTarget(const std::string &pkgName, const PeerTargetId &
         std::lock_guard<ffrt::mutex> lock(bindParamMutex_);
         bindParam_ = bindParam;
     }
+    auto notifyDeviceIdIter = bindParam.find(DM_BIND_CALLER_DEVICE_ID);
+    context_->notifyDeviceId = notifyDeviceIdIter == bindParam.end() ? "" : notifyDeviceIdIter->second;
     if (!targetId.deviceId.empty()) {
         ret = AuthenticateDevice(pkgName, authType, targetId.deviceId, ParseExtraFromMap(bindParam));
         if (ret != DM_OK) { return ret; }

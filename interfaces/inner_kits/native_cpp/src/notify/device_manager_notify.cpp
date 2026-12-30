@@ -570,7 +570,10 @@ void DeviceManagerNotify::OnPublishResult(const std::string &pkgName, int32_t pu
 void DeviceManagerNotify::OnAuthResult(const std::string &pkgName, const std::string &deviceId,
                                        const std::string &token, int32_t status, int32_t reason)
 {
-    if (pkgName.empty() || token.empty() || deviceId.empty()) {
+    // A terminal timeout can occur before a token is available.
+    const bool isTerminalTimeout =
+        reason == ERR_DM_TIME_OUT && (status == STATUS_DM_AUTH_DEFAULT || status == STATUS_DM_AUTH_FINISH);
+    if (pkgName.empty() || deviceId.empty() || (token.empty() && !isTerminalTimeout)) {
         LOGE("Invalid para, pkgName: %{public}s, token: %{public}s", pkgName.c_str(), GetAnonyString(token).c_str());
         return;
     }

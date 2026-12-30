@@ -77,6 +77,13 @@ const std::map<std::string, int32_t> TASK_TIME_OUT_MAP = {
     { std::string(WAIT_REQUEST_TIMEOUT_TASK), CLONE_WAIT_REQUEST_TIMEOUT },
     { std::string(SESSION_HEARTBEAT_TIMEOUT_TASK), CLONE_SESSION_HEARTBEAT_TIMEOUT }
 };
+
+std::string DmAuthManager::GetCallbackDeviceId(int32_t reason) const
+{
+    const bool isSuccess = reason == DM_OK || reason == DM_ALREADY_AUTHED ||
+        reason == DM_BIND_TRUST_TARGET || reason == ERR_DM_SKIP_AUTHENTICATE;
+    return !isSuccess && !notifyDeviceId_.empty() ? notifyDeviceId_ : peerTargetId_.deviceId;
+}
 const std::map<AuthState, DmAuthStatus> OLD_STATE_MAPPING = {
     { AuthState::AUTH_REQUEST_INIT, DmAuthStatus::STATUS_DM_AUTH_DEFAULT },
     { AuthState::AUTH_REQUEST_NEGOTIATE, DmAuthStatus::STATUS_DM_AUTH_DEFAULT },
@@ -1244,7 +1251,7 @@ bool DmAuthManager::IsAuthFinish()
         CHECK_NULL_RETURN(listener_, false);
         CHECK_NULL_RETURN(authRequestContext_, false);
         CHECK_NULL_RETURN(authRequestState_, false);
-        listener_->OnAuthResult(processInfo_, peerTargetId_.deviceId,
+        listener_->OnAuthResult(processInfo_, GetCallbackDeviceId(ERR_DM_UNSUPPORTED_AUTH_TYPE),
             authRequestContext_->token, AuthState::AUTH_REQUEST_NEGOTIATE_DONE, ERR_DM_UNSUPPORTED_AUTH_TYPE);
         authRequestState_->TransitionTo(std::make_shared<AuthRequestFinishState>());
         return true;
@@ -1625,7 +1632,7 @@ void DmAuthManager::SrcAuthenticateFinish()
         });
     int32_t status = GetOutputState(authResponseContext_->state);
     CHECK_NULL_VOID(listener_);
-    listener_->OnAuthResult(processInfo_, peerTargetId_.deviceId, authRequestContext_->token, status,
+    listener_->OnAuthResult(processInfo_, GetCallbackDeviceId(authRequestContext_->reason), authRequestContext_->token, status,
         authRequestContext_->reason);
     listener_->OnBindResult(processInfo_, peerTargetId_, authRequestContext_->reason, status,
         GenerateBindResultContent());
@@ -2253,6 +2260,8 @@ int32_t DmAuthManager::BindTarget(const std::string &pkgName, const PeerTargetId
         return ERR_DM_INPUT_PARA_INVALID;
     }
     peerTargetId_ = targetId;
+    auto notifyDeviceIdIter = bindParam.find(DM_BIND_CALLER_DEVICE_ID);
+    notifyDeviceId_ = notifyDeviceIdIter == bindParam.end() ? "" : notifyDeviceIdIter->second;
     std::string deviceId = "";
     std::string addrType;
     if (bindParam.count(PARAM_KEY_CONN_ADDR_TYPE) != 0) {
